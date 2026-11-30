@@ -1,6 +1,6 @@
 {
   "name": "opencode-desktop-session-groups",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "OpenCode Desktop plugin: a Sessions side panel that keeps your sessions in groups and subgroups, with unread and running status",
   "keywords": [
     "opencode",

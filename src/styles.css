@@ -114,7 +114,9 @@
   outline-offset: -2px;
 }
 
-/* A group's folder icon, swapped for the expand chevron while the row is hovered or focused. */
+/* A group's folder icon, swapped for the expand chevron while the row is hovered or has keyboard focus. A click leaves
+   focus on the row, so these rules use :focus-visible rather than :focus-within, or the row would look hovered until
+   the next click elsewhere. */
 .sf-toggle {
   display: inline-flex;
   flex: none;
@@ -134,11 +136,11 @@
   transition: transform 120ms ease;
 }
 
-.sf-group:is(:hover, :focus-within) .sf-folder {
+.sf-group:is(:hover, :has(:focus-visible)) .sf-folder {
   display: none;
 }
 
-.sf-group:is(:hover, :focus-within) .sf-chevron {
+.sf-group:is(:hover, :has(:focus-visible)) .sf-chevron {
   display: inline-flex;
 }
 
@@ -213,12 +215,12 @@
 }
 
 .sf-end[data-working] .sf-count,
-.sf-group:is(:hover, :focus-within) .sf-end .sf-working,
+.sf-group:is(:hover, :has(:focus-visible)) .sf-end .sf-working,
 .sf-group:has(.sf-actions [aria-expanded="true"]) .sf-end .sf-working {
   display: none;
 }
 
-.sf-group:is(:hover, :focus-within) .sf-end .sf-count,
+.sf-group:is(:hover, :has(:focus-visible)) .sf-end .sf-count,
 .sf-group:has(.sf-actions [aria-expanded="true"]) .sf-end .sf-count {
   display: block;
 }
@@ -248,19 +250,19 @@
 }
 
 .sf-row:hover .sf-actions,
-.sf-row:focus-within .sf-actions,
+.sf-row:has(:focus-visible) .sf-actions,
 .sf-actions:has([aria-expanded="true"]) {
   opacity: 1;
   pointer-events: auto;
 }
 
-.sf-row:has(.sf-actions):is(:hover, :focus-within) .sf-trailing:not([data-working]),
+.sf-row:has(.sf-actions):is(:hover, :has(:focus-visible)) .sf-trailing:not([data-working]),
 .sf-row:has(.sf-actions [aria-expanded="true"]) .sf-trailing:not([data-working]) {
   visibility: hidden;
 }
 
 /* A group showing a spinner makes room for its menu instead, so its count stays in view just left of it. */
-.sf-group:has(.sf-end[data-working]):is(:hover, :focus-within) .sf-actions,
+.sf-group:has(.sf-end[data-working]):is(:hover, :has(:focus-visible)) .sf-actions,
 .sf-group:has(.sf-end[data-working]) .sf-actions:has([aria-expanded="true"]) {
   position: static;
   margin-right: 2px;
@@ -274,6 +276,67 @@
 
 .sf-session[data-unread] .sf-label {
   font-weight: var(--font-weight-bold, 600);
+}
+
+/*
+ * A working session's title shimmers, as does the name of a collapsed group showing its spinner, like the app's
+ * "Working" label: the text dims, and a band of its usual colour sweeps across it. The band is a copy of the text laid
+ * over it and shown through a moving mask, so the letters stay still and emoji keep their colours. A session's title
+ * takes only the room its text needs, as a group's name does, so each sweep crosses the text in the same time, and the
+ * time stays at the row's end. With reduced motion none of this applies.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduce"]) .sf-row[data-working] {
+    --sf-shimmer-base: var(--v2-text-text-faint, gray);
+    --sf-shimmer-peak: var(--v2-text-text-base, CanvasText);
+    /* A 1.2s sweep, then a 1s rest; the keyframes below hold the split. */
+    --sf-shimmer-duration: 2.2s;
+    /* How far the band fades out on each side of its brightest point. */
+    --sf-shimmer-spread: 5.2ch;
+  }
+
+  :root:not([data-motion="reduce"]) .sf-row[data-working] .sf-label {
+    position: relative;
+    max-width: max-content;
+    color: var(--sf-shimmer-base);
+  }
+
+  :root:not([data-motion="reduce"]) .sf-session[data-working] .sf-label + .sf-meta {
+    margin-left: auto;
+  }
+
+  /* Only the mask's alpha counts. Each sweep starts with the band just off the text's left end and finishes just off
+     its right end. */
+  :root:not([data-motion="reduce"]) .sf-row[data-working] .sf-label::after {
+    content: attr(data-text) / "";
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    color: var(--sf-shimmer-peak);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
+    mask-image: linear-gradient(
+      90deg,
+      transparent calc(50% - var(--sf-shimmer-spread)),
+      #000 50%,
+      transparent calc(50% + var(--sf-shimmer-spread))
+    );
+    mask-repeat: no-repeat;
+    mask-size: calc(200% + 2 * var(--sf-shimmer-spread) + 2ch) 100%;
+    animation: sf-shimmer var(--sf-shimmer-duration) linear infinite;
+  }
+}
+
+/* The sweep takes the first 1.2s of the 2.2s cycle; for the rest the band waits past the text's right end. */
+@keyframes sf-shimmer {
+  from {
+    mask-position: 100% 0;
+  }
+  54.5%,
+  to {
+    mask-position: 0 0;
+  }
 }
 
 .sf-section {

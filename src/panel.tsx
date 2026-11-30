@@ -180,6 +180,7 @@ export function createPanelView(
           data-active={flag(id() === currentID())}
           data-archived={flag(!!rowProps.entry.archived)}
           data-unread={flag(unread() && !working())}
+          data-working={flag(working())}
           onContextMenu={(event) => openRowMenu(event, row)}
         >
           <button
@@ -212,7 +213,7 @@ export function createPanelView(
                 <Spinner />
               </Show>
             </span>
-            <span class="sf-label">{rowProps.entry.title}</span>
+            <span class="sf-label" data-text={rowProps.entry.title}>{rowProps.entry.title}</span>
             <Show when={searching()}>
               <span class="sf-meta sf-project">{basename(rowProps.entry.directory)}</span>
             </Show>
@@ -248,6 +249,7 @@ export function createPanelView(
             class="sf-row sf-group"
             style={{ "--sf-depth": String(rowProps.depth) }}
             data-drop={flag(drop() === path())}
+            data-working={flag(!open() && working())}
             {...dropZone(path())}
             onContextMenu={(event) => openRowMenu(event, row)}
           >
@@ -258,7 +260,7 @@ export function createPanelView(
               onClick={() => actions.toggleCollapsed(path())}
             >
               <Toggle open={open()} />
-              <span class="sf-label">{rowProps.node.name}</span>
+              <span class="sf-label" data-text={rowProps.node.name}>{rowProps.node.name}</span>
               {/* The count, or a spinner while something in the group is working; on hover the count comes back. */}
               <Show when={rowProps.node.count > 0}>
                 <span class="sf-end sf-trailing" data-working={flag(working())}>
@@ -287,6 +289,7 @@ export function createPanelView(
 
     function Ungrouped(sectionProps: { sessions: readonly SessionEntry[] }) {
       const open = () => expanded(UNGROUPED)
+      const working = createMemo(() => sectionProps.sessions.some((entry) => actions.working(entry.id)))
       const items = (): UiMenuEntry[] => [
         { label: "New session", icon: "new-session", onSelect: () => void actions.newSession(undefined) },
       ]
@@ -297,6 +300,7 @@ export function createPanelView(
             ref={row}
             class="sf-row sf-group"
             data-drop={flag(drop() === UNGROUPED)}
+            data-working={flag(!open() && working())}
             {...dropZone(undefined)}
             onContextMenu={(event) => openRowMenu(event, row)}
           >
@@ -307,9 +311,12 @@ export function createPanelView(
               onClick={() => actions.toggleCollapsed(UNGROUPED)}
             >
               <Toggle open={open()} />
-              <span class="sf-label sf-section-title">Ungrouped</span>
+              <span class="sf-label sf-section-title" data-text="Ungrouped">Ungrouped</span>
               <Show when={sectionProps.sessions.length > 0}>
-                <span class="sf-end sf-trailing">
+                <span class="sf-end sf-trailing" data-working={flag(working())}>
+                  <Show when={working()}>
+                    <Spinner />
+                  </Show>
                   <span class="sf-count" data-unread={flag(!open() && sectionProps.sessions.some(shownUnread))}>
                     {sectionProps.sessions.length}
                   </span>
