@@ -1,0 +1,144 @@
+import { Show } from "solid-js"
+import { Command, Panel, Plugin, Slot, Store, Style, type PanelTab } from "@opencode/plugin/gui"
+import { createActions } from "./actions"
+import { createHeaderGroup, createPanelView } from "./panel"
+import { initialPrefs, LEGACY_PREFS_KEY, migratePrefs, PrefsSchema } from "./prefs"
+import { createSessionIndex } from "./sessions"
+import { createGroupSettings } from "./settings"
+import folderOpen from "./icons/folder-open.svg?raw"
+import css from "./styles.css?inline"
+
+const GROUP = "Session groups"
+
+export default Plugin.define({
+  stores: {
+    prefs: Store.global(PrefsSchema, initialPrefs, LEGACY_PREFS_KEY),
+  },
+  icons: { folderOpen },
+  setup(ctx) {
+    ctx.add(Style, css)
+    migratePrefs(ctx.stores.prefs)
+
+    const index = createSessionIndex(ctx)
+    const settings = createGroupSettings(ctx, ctx.stores.prefs)
+    const actions = createActions(ctx, index, settings, ctx.stores.prefs)
+    const SessionsView = createPanelView(ctx, index, settings, actions, ctx.icons)
+    const HeaderGroup = createHeaderGroup(ctx, actions)
+
+    // Pinned, so the panel is in every session's side region and stays there as you jump between sessions.
+    const tab: PanelTab = {
+      id: "main",
+      get title() {
+        const count = actions.unreadCount()
+        return count > 0 ? `Sessions, ${count} unread` : "Sessions"
+      },
+      pinned: true,
+      label: () => {
+        // The tab strip shows the dot even while the panel has not been opened yet.
+        void index.ensure()
+        return (
+          <span class="sf-tab-label">
+            Sessions
+            <Show when={actions.unreadCount() > 0}>
+              <span class="sf-unread sf-tab-dot" aria-hidden="true" />
+            </Show>
+          </span>
+        )
+      },
+    }
+    ctx.add(Panel, {
+      id: "main",
+      region: "side",
+      width: 320,
+      mobile: { title: "Sessions", order: 60, kind: "menu", icon: "folder" },
+      list: () => [tab],
+      focus: () => {
+        index.refresh()
+        settings.refresh()
+      },
+      render: (props) => <SessionsView panel={props} />,
+    })
+
+    ctx.add(Slot, { at: "session.header", render: (input) => <HeaderGroup input={input} /> })
+
+    const current = () => ctx.sessions.current()
+    const root = () => {
+      const session = current()
+      return session && actions.isRoot(session) ? session : undefined
+    }
+
+    ctx.add(
+      Command,
+      (): Command => ({
+        id: "move",
+        title: "Move session to group…",
+        description: "Or type /group Work/Client",
+        group: GROUP,
+        section: "session",
+        keywords: "group organize sort",
+        slash: { name: "group", arguments: true },
+        enabled: !!root(),
+        run: (input) => {
+          const session = root()
+          if (session) void actions.moveWithPicker(session.id, input)
+        },
+      }),
+    )
+
+    ctx.add(
+      Command,
+      (): Command => ({
+        id: "file-away",
+        title: "File session away…",
+        description: "Move it to a group and archive it",
+        group: GROUP,
+        section: "session",
+        keywords: "group archive",
+        enabled: !!root(),
+        run: () => {
+          const session = root()
+          if (session) void actions.fileAway(session.id)
+        },
+      }),
+    )
+
+    ctx.add(
+      Command,
+      (): Command => {
+        const session = root()
+        return {
+          id: "remove",
+          title: "Remove session from group",
+          group: GROUP,
+          section: "session",
+          keywords: "group ungroup",
+          enabled: !!session && !!actions.groupOf(session),
+          run: () => {
+            if (session) void actions.move(session.id, undefined)
+          },
+        }
+      },
+    )
+
+    ctx.add(Command, {
+      id: "new-group",
+      title: "New session group…",
+      group: GROUP,
+      keywords: "group create",
+      run: () => void actions.newGroup(),
+    })
+
+    ctx.add(
+      Command,
+      (): Command => ({
+        id: "show",
+        title: "Show Sessions panel",
+        group: GROUP,
+        section: "navigation",
+        keywords: "group panel sessions",
+        enabled: !!current(),
+        run: () => actions.showPanel(),
+      }),
+    )
+  },
+})

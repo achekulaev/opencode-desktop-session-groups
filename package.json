@@ -1,0 +1,49 @@
+{
+  "name": "opencode-desktop-session-groups",
+  "version": "0.1.0",
+  "description": "OpenCode Desktop plugin: a Sessions side panel that keeps your sessions in groups and subgroups, with unread and running status",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "opencode-desktop",
+    "sessions",
+    "groups",
+    "side-panel"
+  ],
+  "license": "MIT",
+  "author": "Oleksii Chekulaiev (https://github.com/achekulaev)",
+  "homepage": "https://github.com/achekulaev/opencode-desktop-session-groups#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/achekulaev/opencode-desktop-session-groups.git"
+  },
+  "bugs": {
+    "url": "https://github.com/achekulaev/opencode-desktop-session-groups/issues"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./gui-experimental": "./dist/gui-experimental.cjs"
+  },
+  "files": [
+    "src",
+    "dist"
+  ],
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build --watch",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run typecheck && npm run build"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.4.1"
+  },
+  "devDependencies": {
+    "@types/node": "18.19.130",
+    "effect": "4.1.0",
+    "solid-js": "^1.9.20",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6",
+    "vite-plugin-solid": "^2.11.17"
+  }
+}

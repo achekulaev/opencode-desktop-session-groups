@@ -1,0 +1,370 @@
+.sf-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font-family: var(--v2-font-family-sans, inherit);
+  font-size: var(--font-size-small, 13px);
+  color: var(--v2-text-text-base, inherit);
+}
+
+.sf-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 8px 6px;
+}
+
+.sf-search {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  margin-right: 4px;
+  padding: 0 8px;
+  border: 1px solid var(--v2-border-border-base, rgba(127, 127, 127, 0.3));
+  border-radius: var(--radius-md, 6px);
+  background: var(--v2-background-bg-layer-01, transparent);
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+.sf-search::placeholder {
+  color: var(--v2-text-text-faint, rgba(127, 127, 127, 0.8));
+}
+
+.sf-search:focus {
+  border-color: var(--v2-border-border-focus, #4c8dff);
+}
+
+.sf-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 6px 16px;
+}
+
+/*
+ * The indent sits outside the row, so the hover and selection background starts where the row's content does. A
+ * group's chevron steps in 16px per level; a session's title lines up under its group's name.
+ */
+.sf-row {
+  margin-left: calc(var(--sf-depth, 0) * 16px);
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  border-radius: var(--radius-md, 6px);
+}
+
+.sf-row:hover {
+  background: var(--v2-overlay-simple-overlay-hover, rgba(127, 127, 127, 0.1));
+}
+
+.sf-row[data-active] {
+  background: var(--v2-overlay-simple-overlay-pressed, rgba(127, 127, 127, 0.18));
+}
+
+/* A session row starts where its group's row does, so its status sits under the group's folder icon and its
+   title under the group's name. */
+.sf-session {
+  margin-left: calc((var(--sf-depth, 1) - 1) * 16px);
+}
+
+.sf-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+}
+
+/* A session with nothing going on. */
+.sf-idle {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--v2-text-text-faint, gray) 35%, transparent);
+}
+
+.sf-row[data-drop] {
+  background: var(--v2-overlay-simple-overlay-hover, rgba(127, 127, 127, 0.1));
+  box-shadow: inset 0 0 0 1px var(--v2-border-border-focus, #4c8dff);
+}
+
+.sf-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 6px 0 4px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sf-main:focus-visible {
+  outline: 2px solid var(--v2-border-border-focus, #4c8dff);
+  outline-offset: -2px;
+}
+
+/* A group's folder icon, swapped for the expand chevron while the row is hovered or focused. */
+.sf-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+}
+
+.sf-folder {
+  display: inline-flex;
+  color: var(--v2-icon-icon-muted, currentColor);
+}
+
+.sf-chevron {
+  display: none;
+  color: var(--v2-icon-icon-faint, currentColor);
+  transition: transform 120ms ease;
+}
+
+.sf-group:is(:hover, :focus-within) .sf-folder {
+  display: none;
+}
+
+.sf-group:is(:hover, :focus-within) .sf-chevron {
+  display: inline-flex;
+}
+
+.sf-chevron[data-open] {
+  transform: rotate(90deg);
+}
+
+.sf-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--v2-icon-icon-muted, currentColor);
+}
+
+/* Matches the app's own unread dot. */
+.sf-unread {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--v2-background-bg-accent, #3b82f6);
+}
+
+.sf-unread[data-failed] {
+  background: var(--v2-state-fg-danger, #e5484d);
+}
+
+.sf-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sf-tab-dot {
+  width: 6px;
+  height: 6px;
+}
+
+.sf-working {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.sf-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-section-title {
+  color: var(--v2-text-text-muted, inherit);
+}
+
+/* Group names and Ungrouped, in the app's medium weight. The name only takes the room it needs, and the count goes
+   to the end. */
+.sf-group .sf-label {
+  flex: 0 1 auto;
+  font-weight: var(--font-weight-medium, 530);
+}
+
+/* The end of a group's row: its count, or a spinner while something in it is working. On hover the count comes
+   back, as the folder turns into the chevron. */
+.sf-end {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  margin-left: auto;
+}
+
+.sf-end[data-working] .sf-count,
+.sf-group:is(:hover, :focus-within) .sf-end .sf-working,
+.sf-group:has(.sf-actions [aria-expanded="true"]) .sf-end .sf-working {
+  display: none;
+}
+
+.sf-group:is(:hover, :focus-within) .sf-end .sf-count,
+.sf-group:has(.sf-actions [aria-expanded="true"]) .sf-end .sf-count {
+  display: block;
+}
+
+.sf-meta {
+  flex: none;
+  color: var(--v2-text-text-faint, rgba(127, 127, 127, 0.8));
+  font-variant-numeric: tabular-nums;
+}
+
+.sf-project {
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The menu floats over the row's right end, so counts and times line up at the edge. */
+.sf-actions {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  display: flex;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.sf-row:hover .sf-actions,
+.sf-row:focus-within .sf-actions,
+.sf-actions:has([aria-expanded="true"]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sf-row:has(.sf-actions):is(:hover, :focus-within) .sf-trailing:not([data-working]),
+.sf-row:has(.sf-actions [aria-expanded="true"]) .sf-trailing:not([data-working]) {
+  visibility: hidden;
+}
+
+/* A group showing a spinner makes room for its menu instead, so its count stays in view just left of it. */
+.sf-group:has(.sf-end[data-working]):is(:hover, :focus-within) .sf-actions,
+.sf-group:has(.sf-end[data-working]) .sf-actions:has([aria-expanded="true"]) {
+  position: static;
+  margin-right: 2px;
+  transform: none;
+}
+
+/* As the app's own lists show archived sessions. */
+.sf-session[data-archived]:not([data-active]) .sf-main {
+  opacity: 0.5;
+}
+
+.sf-session[data-unread] .sf-label {
+  font-weight: var(--font-weight-bold, 600);
+}
+
+.sf-section {
+  margin-top: 6px;
+}
+
+.sf-empty {
+  padding: 12px 8px;
+  color: var(--v2-text-text-muted, inherit);
+  line-height: 1.5;
+}
+
+.sf-empty p {
+  margin: 0 0 8px;
+}
+
+.sf-faint {
+  color: var(--v2-text-text-faint, inherit);
+  word-break: break-word;
+}
+
+.sf-center {
+  display: flex;
+  justify-content: center;
+  padding: 24px 0;
+}
+
+.sf-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 4px;
+}
+
+.sf-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sf-field-label {
+  font-weight: var(--font-weight-medium, 500);
+}
+
+.sf-field-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sf-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.sf-field-hint {
+  color: var(--v2-text-text-muted, inherit);
+  font-size: var(--font-size-small, 12px);
+}
+
+.sf-field-error {
+  margin: 0;
+  color: var(--v2-state-fg-danger, #e5484d);
+}
+
+/* A group's session count, as a badge in the colour of the user's own chat messages. */
+.sf-count {
+  flex: none;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  background: var(--v2-background-bg-layer-02, #e4e4e4);
+  color: var(--v2-text-text-faint, gray);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* A collapsed group with unread sessions inside: the count takes the unread dot's colour. */
+.sf-count[data-unread] {
+  background: var(--v2-background-bg-accent, #3b82f6);
+  color: #fafaf7;
+}
+
+/* A session's last-activity time: the theme's faint text, softened toward the count circles' colour. */
+.sf-session .sf-meta.sf-trailing {
+  color: color-mix(in srgb, var(--v2-text-text-faint, gray) 65%, var(--v2-background-bg-layer-02, #e4e4e4));
+  /* Smaller than the title; the row centres it vertically. */
+  font-size: 12px;
+  line-height: 1;
+}

@@ -1,0 +1,189 @@
+# OpenCode Desktop Session Groups
+
+[![npm version](https://img.shields.io/npm/v/opencode-desktop-session-groups.svg?style=flat-square)](https://www.npmjs.com/package/opencode-desktop-session-groups)
+[![license](https://img.shields.io/npm/l/opencode-desktop-session-groups.svg?style=flat-square)](LICENSE)
+
+A plugin for [OpenCode](https://opencode.ai) Desktop that adds a **Sessions** tab to the side panel of every session.
+It keeps your sessions in groups and subgroups, such as `Work/Client`, shows which ones are running or finished
+while you were away, and opens any of them in one click.
+
+OpenCode's own sidebar lists sessions by project. This panel lets you sort them by what they're for, across projects,
+and keep finished work out of the sidebar without losing it.
+
+---
+
+## What you get
+
+- **Groups and subgroups.** Make as many as you like, nest them with `/`, and collapse the ones you're not working
+  on. Drag a session onto a group to move it.
+- **Status at a glance.** A spinner marks running sessions, and a dot marks sessions that finished since you last
+  opened them, as in OpenCode's sidebar. A collapsed group sums up what's inside it: its count turns the unread
+  colour, and a spinner takes the count's place while something in it is running.
+- **What needs you comes first.** Inside each group, unread sessions are listed first, then running ones, then the
+  rest, each newest first. The time on each row is when the session last did something: a run started or finished.
+- **A folder for each group.** Give a group a default folder, and its new sessions start there.
+- **Archive without losing track.** **File away in group…** moves a session to a group and archives it in one step.
+  It leaves OpenCode's sidebar but stays in its group here.
+- **Search everything.** Search every session, archived ones included, by title, project folder or group name.
+- **The agent can organize too.** The plugin gives the agent tools to list groups, move sessions and start new
+  sessions in a group. They work from the terminal as well.
+- **It remembers.** Collapsed groups, the archived toggle and your unread marks are kept across app restarts.
+
+## Requirements
+
+- OpenCode Desktop 2.4 or newer. It's built against the 2.4 plugin SDK and tested on Desktop 2.4.3.
+- The panel shows only in OpenCode Desktop. The terminal has no panel, but the [agent tools](#agent-tools) work
+  there too.
+
+OpenCode's Desktop plugin API is still experimental, so a later OpenCode release may need an update of this plugin.
+
+## Install
+
+```sh
+opencode plugin add opencode-desktop-session-groups
+```
+
+This adds the plugin to your global `~/.config/opencode/opencode.json(c)`, which is where OpenCode Desktop reads its
+plugins. You can also add it there yourself:
+
+```jsonc
+{
+  "plugins": ["opencode-desktop-session-groups"],
+}
+```
+
+Then open the side panel of any session: **Sessions** is its first tab. If the tab isn't there, check
+**Settings › Extensions › Plugins**, which lists the plugin and can reload it.
+
+To update or remove it:
+
+```sh
+opencode plugin update opencode-desktop-session-groups
+opencode plugin remove opencode-desktop-session-groups
+```
+
+Each session's group is saved on the session itself, so removing and reinstalling the plugin keeps it.
+
+## Use
+
+- **Open the panel:** open the side panel of any session, or run **Show Sessions panel** from the command palette.
+  The **Sessions** tab shows a dot when any session is unread.
+- **Create a group:** use the group button at the top of the panel. Type `Work/Client` to make a subgroup. You can
+  give the group a default folder. A group without one uses its parent group's, and then your home folder.
+- **New session:** pick **New session** in a group's `⋯` menu, or in Ungrouped's. It starts in the group's default
+  folder, with the model of the session you're in, or of the session you used last. Ungrouped sessions start in
+  your home folder.
+- **Group a session:** drag it onto a group, pick **Move to group…** in its `⋯` menu, click the group button in the
+  session's header, or type `/group Work/Client` in the prompt. Drag it onto Ungrouped to take it out of its group.
+- **Archive:** **Archive** in a session's `⋯` menu takes it out of OpenCode's sidebar and keeps it in its group.
+  The archive button at the top of the panel shows or hides archived sessions. An archived session's menu also has
+  **Delete…**, which deletes it with its messages and subagent sessions for good, after you confirm.
+- **Rename:** **Rename…** in a session's `⋯` menu.
+- **Unread:** **Mark as unread** in a session's menu adds the unread dot, and opening the session clears it. These
+  marks belong to the panel: OpenCode's sidebar, tabs and its own **Mark as unread** don't share them. **Mark as
+  read** clears both kinds.
+- **Edit or delete a group:** use the group's `⋯` menu to rename it, change its default folder, add a subgroup or
+  delete it. Deleting a group moves its sessions to the parent group, or to Ungrouped. It never deletes sessions.
+- **Right-click** a session or a group to open its `⋯` menu.
+
+### What the rows show
+
+| Row | Shows |
+| --- | --- |
+| Session | A spinner while it runs, else a dot when it's unread (red when its last run failed). Its title, bold while unread. When it last did something: `now`, `5m`, `3h`, `2d`, then a date. |
+| Group | An open or closed folder, which turns into a chevron on hover. Its name, and how many sessions it and its subgroups hold. |
+
+A group's count changes in two cases:
+
+- **Something is running:** a spinner takes the count's place. It shows for the group's own sessions while the group
+  is open, and for any session inside it, subgroups included, while it's collapsed. Hover the group to see its count.
+- **Something is unread while it's collapsed:** the count turns the unread colour. Open the group, and its sessions
+  show their own dots.
+
+Inside a group, sessions are listed unread first, then running, then the rest, each newest first. Groups are sorted
+by name.
+
+## Commands
+
+The command palette lists these under **Session groups**. You can give them shortcuts in **Settings › Shortcuts**.
+
+| Command | What it does |
+| --- | --- |
+| Move session to group… | Picks a group for the current session. In the prompt, `/group Work/Client` does the same. |
+| File session away… | Moves the current session to a group and archives it. |
+| Remove session from group | Lists the current session under Ungrouped. |
+| New session group… | Creates a group. |
+| Show Sessions panel | Opens the panel in the current session. |
+
+## Agent tools
+
+The plugin's server part gives the agent six tools. Because they run on the OpenCode server, they also work in the
+terminal, where the panel doesn't show. Ask the agent to "move this session to Work/Client" or "list my session
+groups". Tools that act on a session use the current one unless they're given a `sessionID`.
+
+| Tool | What it does |
+| --- | --- |
+| `session_groups_list` | Lists the groups, their default folders and the sessions in each. It can list one group only, and archived and ungrouped sessions too. |
+| `session_groups_current` | Tells the session's group and the folder new sessions in it start in. |
+| `session_groups_create` | Creates a session in a group, optionally with a first message it starts working on. It uses the calling session's model and the group's default folder, unless it's given a `directory`. |
+| `session_groups_move` | Moves a session to a group, creating the group if needed. |
+| `session_groups_remove` | Takes a session out of its group. |
+| `session_groups_archive` | Archives a session, or restores it with `archived: false`. |
+
+The tools read and write the same data as the panel, so the panel updates as soon as the agent changes something. A
+subagent's session belongs to its parent session's group.
+
+`session_groups_create` checks the `session_groups_create` permission before it sends a first message, with the new
+session's folder as the resource. OpenCode allows it by default. To be asked first, add a rule to your
+`opencode.json(c)`:
+
+```jsonc
+{
+  "permissions": [{ "action": "session_groups_create", "resource": "*", "effect": "ask" }],
+}
+```
+
+## Where data lives
+
+- **A session's group** is saved on the session, in its metadata under the `session-groups` key. Every client of the
+  same server sees it.
+- **Groups and their default folders** are saved by the plugin's server part, so the panel and the agent tools share
+  them.
+- **Collapsed groups, the archived toggle and unread marks** are saved in OpenCode Desktop. The agent tools don't
+  see them.
+- **Archiving** uses OpenCode's own archive, the same as **Cmd+Shift+S**.
+
+The panel lists the sessions of OpenCode Desktop's own server only.
+
+Earlier versions called groups "folders" and kept them under the `session-folders` metadata key. The plugin still
+reads that key, and moves sessions to the new key when it loads.
+
+## Develop
+
+Requires Node 18 or newer.
+
+1. Clone the repository into OpenCode's global plugin folder, where it loads automatically:
+
+   ```sh
+   git clone https://github.com/achekulaev/opencode-desktop-session-groups.git \
+     ~/.config/opencode/plugins/opencode-desktop-session-groups
+   cd ~/.config/opencode/plugins/opencode-desktop-session-groups
+   npm install
+   ```
+
+   If you installed the published package, remove it first with `opencode plugin remove`, so only one copy loads.
+
+2. Build it, or rebuild on every change. OpenCode Desktop reloads the panel after each build.
+
+   ```sh
+   npm run dev        # rebuilds dist/gui-experimental.cjs on every change
+   npm run build
+   npm run typecheck
+   ```
+
+The panel code is in `src/gui.tsx` and the files it imports; the agent tools are in `src/index.ts`.
+`@opencode/plugin` is pinned to the SDK version this was built against (2.4.1).
+
+## License
+
+[MIT](LICENSE)
