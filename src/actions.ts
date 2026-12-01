@@ -4,6 +4,7 @@ import { createKeyed, type Context, type SessionRef } from "@opencode/plugin/gui
 import { createGroupDialog } from "./dialog"
 import {
   compareNames,
+  contextChain,
   displayPath,
   isUnread,
   nameOf,
@@ -134,13 +135,14 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
 
   const groupDialog = createGroupDialog(ctx, {
     inherited: (parent) => folderFor(parent),
+    contexts: (parent) => contextChain(settings.contexts(), parent),
     home: () => settings.home(),
     exists: (path) => knownGroups().includes(path),
   })
 
-  /** Saves the group's default folder; throws with the server's reason when the folder is not usable. */
-  const saveGroup = async (path: string, directory: string | undefined) => {
-    await settings.api().save(path, directory ?? null)
+  /** Saves the group's default folder and context; throws with the server's reason when either is not usable. */
+  const saveGroup = async (path: string, directory: string | undefined, context: string | undefined) => {
+    await settings.api().save(path, directory ?? null, context ?? null)
   }
 
   async function newGroup(parent?: string): Promise<string | undefined> {
@@ -151,10 +153,11 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
       parent,
       name: "",
       directory: "",
+      context: "",
       nested: true,
       submit: "Create",
-      save: async ({ path, directory }) => {
-        await saveGroup(path, directory)
+      save: async ({ path, directory, context }) => {
+        await saveGroup(path, directory, context)
         created = path
       },
     })
@@ -170,10 +173,11 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
       parent,
       name: nameOf(path),
       directory: settings.defaults().get(path) ?? "",
+      context: settings.contexts().get(path) ?? "",
       nested: false,
       submit: "Save",
       current: path,
-      save: async ({ path: target, directory }) => {
+      save: async ({ path: target, directory, context }) => {
         if (target !== path) {
           if (knownGroups().includes(target)) {
             const merge = await ctx.dialogs.confirm({
@@ -194,7 +198,7 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
             draft.collapsed = [...new Set(draft.collapsed.map(moved))]
           })
         }
-        await saveGroup(target, directory)
+        await saveGroup(target, directory, context)
       },
     })
   }

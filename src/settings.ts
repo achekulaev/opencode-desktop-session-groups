@@ -60,12 +60,18 @@ export function createGroupSettings(ctx: Context, prefs: PrefsStore) {
     () => new Map(state.groups.flatMap((group) => (group.directory ? [[group.path, group.directory] as const] : []))),
   )
 
+  const contexts = createMemo(
+    () => new Map(state.groups.flatMap((group) => (group.context ? [[group.path, group.context] as const] : []))),
+  )
+
   return {
     api,
     /** Every group the server keeps, empty ones included. Reactive. */
     paths: () => state.groups.map((group) => group.path),
     /** Each group's own default folder, by path. Reactive. */
     defaults,
+    /** Each group's own context, by path. Reactive. */
+    contexts,
     /** The home folder of the user running OpenCode; undefined until loaded. Reactive. */
     home: () => state.home,
     ensure(): Promise<void> {

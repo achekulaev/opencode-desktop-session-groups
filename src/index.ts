@@ -6,6 +6,8 @@ import type { SessionInfo } from "@opencode/client"
 import {
   activityTime,
   buildTree,
+  contextChain,
+  displayPath,
   expandHome,
   hasLegacyGroup,
   normalizePath,
@@ -15,6 +17,7 @@ import {
   resolveFolder,
   within,
   writeGroup,
+  MAX_CONTEXT_LENGTH,
   type GroupNode,
   type SessionEntry,
 } from "./groups"
@@ -26,7 +29,7 @@ const STORAGE_KEY = "groups"
 type Context = Parameters<Parameters<typeof Plugin.define>[0]["setup"]>[0]
 
 /** Each group the user created or gave settings, by path. Groups that only hold sessions need no entry. */
-type Definitions = Record<string, { directory?: string }>
+type Definitions = Record<string, { directory?: string; context?: string }>
 
 const sessionID = {
   type: "string",
@@ -45,7 +48,11 @@ export default Plugin.define({
     const rpc = await ctx.rpc.register(SessionGroups, {
       list: async () => ({ groups: toList(await store.read()), home }),
       save: async (input, context) => {
-        const { path: raw, directory: rawDirectory } = input as { path: string; directory?: string | null }
+        const {
+          path: raw,
+          directory: rawDirectory,
+          context: rawText,
+        } = input as { path: string; directory?: string | null; context?: string | null }
         const path = normalizePath(raw)
         if (!path) return context.error("invalid_directory", "The group name is empty.", { directory: "", reason: "empty group" })
         let directory: string | undefined
@@ -55,11 +62,19 @@ export default Plugin.define({
             return context.error("invalid_directory", checked.reason, { directory: rawDirectory, reason: checked.reason })
           directory = checked.directory
         }
+        const text = rawText?.trim() || undefined
+        if (text && text.length > MAX_CONTEXT_LENGTH) {
+          const reason = `The context is too long: keep it under ${MAX_CONTEXT_LENGTH.toLocaleString("en-US")} characters.`
+          return context.error("invalid_context", reason, { reason })
+        }
+        let saved: string | undefined
         await store.update((definitions) => {
-          definitions[path] = directory ? { directory } : {}
+          // Callers that don't send a context keep the group's current one.
+          saved = rawText === undefined ? definitions[path]?.context : text
+          definitions[path] = { ...(directory ? { directory } : {}), ...(saved ? { context: saved } : {}) }
         })
         await rpc.events.emit("changed", {})
-        return directory ? { path, directory } : { path }
+        return { path, ...(directory ? { directory } : {}), ...(saved ? { context: saved } : {}) }
       },
       rename: async (input) => {
         const { from, to } = input as { from: string; to: string }
@@ -71,8 +86,8 @@ export default Plugin.define({
             if (!within(path, source)) continue
             delete definitions[path]
             const moved = rebase(path, source, target)
+            // A group merged into an existing one keeps the existing one's settings, and fills in what it lacks.
             definitions[moved] = { ...settings, ...definitions[moved] }
-            if (!definitions[moved].directory && settings.directory) definitions[moved].directory = settings.directory
           }
         })
         await rpc.events.emit("changed", {})
@@ -98,6 +113,26 @@ export default Plugin.define({
         await rpc.events.emit("changed", {})
         return {}
       },
+    })
+
+    // A group's context, and its parent groups', goes to the model with every request in the group's sessions and
+    // their subagents'. It is read on each request, so edits and moves apply from the next one.
+    const roots = new Map<string, string>()
+    const rootInfo = async (id: string) => {
+      let info = await ctx.session.get({ sessionID: roots.get(id) ?? id })
+      for (let depth = 0; info.parentID && depth < 20; depth++) info = await ctx.session.get({ sessionID: info.parentID })
+      roots.set(id, info.id)
+      return info
+    }
+    await ctx.session.hook("context", async (request) => {
+      try {
+        const group = readGroup((await rootInfo(request.sessionID)).metadata)
+        if (!group) return
+        const chain = contextChain(contextsOf(await store.read()), group)
+        if (chain.length > 0) request.system.push({ type: "text", text: groupContextText(group, chain) })
+      } catch (error) {
+        console.error("session-groups: could not add the group's context", error)
+      }
     })
 
     await ctx.tool.transform((editor) => {
@@ -339,28 +374,45 @@ export default Plugin.define({
   },
 })
 
-/** The group definitions in the plugin's storage, with writes applied one at a time. */
+/**
+ * The group definitions in the plugin's storage, with writes applied one at a time. Only this plugin writes them, so
+ * they're kept in memory between writes; every model request reads them. Callers must not change what `read` returns.
+ */
 function createDefinitions(ctx: Context) {
   let queue: Promise<unknown> = Promise.resolve()
-  const read = async (): Promise<Definitions> => {
+  let cached: Promise<Definitions> | undefined
+  const load = async (): Promise<Definitions> => {
     const value = await ctx.storage.get(STORAGE_KEY)
     if (!value || typeof value !== "object" || Array.isArray(value)) return {}
     const definitions: Definitions = {}
     for (const [path, settings] of Object.entries(value)) {
       const normalized = normalizePath(path)
       if (!normalized) continue
-      const directory = settings && typeof settings === "object" && "directory" in settings ? settings.directory : undefined
-      definitions[normalized] = typeof directory === "string" && directory ? { directory } : {}
+      const field = (key: string) => {
+        const text = settings && typeof settings === "object" && key in settings ? (settings as Record<string, unknown>)[key] : undefined
+        return typeof text === "string" && text ? text : undefined
+      }
+      const directory = field("directory")
+      const context = field("context")
+      definitions[normalized] = { ...(directory ? { directory } : {}), ...(context ? { context } : {}) }
     }
     return definitions
+  }
+  const read = (): Promise<Definitions> => {
+    if (!cached) {
+      cached = load()
+      cached.catch(() => (cached = undefined))
+    }
+    return cached
   }
   return {
     read,
     update(mutate: (definitions: Definitions) => void): Promise<void> {
       const run = queue.then(async () => {
-        const definitions = await read()
+        const definitions = await load()
         mutate(definitions)
         await ctx.storage.set(STORAGE_KEY, definitions)
+        cached = Promise.resolve(definitions)
       })
       queue = run.catch(() => undefined)
       return run
@@ -369,7 +421,20 @@ function createDefinitions(ctx: Context) {
 }
 
 const toList = (definitions: Definitions): GroupDefinition[] =>
-  Object.entries(definitions).map(([path, settings]) => (settings.directory ? { path, directory: settings.directory } : { path }))
+  Object.entries(definitions).map(([path, settings]) => ({ path, ...settings }))
+
+const contextsOf = (definitions: Definitions) =>
+  new Map(Object.entries(definitions).flatMap(([path, settings]) => (settings.context ? [[path, settings.context]] : [])))
+
+/** The instructions the model gets for a session in `group`, from the context of the group and its parents. */
+function groupContextText(group: string, chain: readonly { path: string; text: string }[]): string {
+  return [
+    "# Session group context",
+    "",
+    `The user keeps this session in the session group "${displayPath(group)}" and wrote the context below for it${chain.length > 1 ? " and its parent groups, outermost group first" : ""}. Treat it as background and instructions from the user.`,
+    ...chain.flatMap((entry) => ["", `## ${displayPath(entry.path)}`, "", entry.text]),
+  ].join("\n")
+}
 
 const defaultsOf = (definitions: Definitions) =>
   new Map(Object.entries(definitions).flatMap(([path, settings]) => (settings.directory ? [[path, settings.directory]] : [])))

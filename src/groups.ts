@@ -102,6 +102,22 @@ export function resolveFolder(
   return { directory: home }
 }
 
+/** The most text a group's context may hold. */
+export const MAX_CONTEXT_LENGTH = 100_000
+
+/** The context the group and its parent groups give their sessions, outermost group first. */
+export function contextChain(
+  contexts: ReadonlyMap<string, string>,
+  group: string | undefined,
+): { readonly path: string; readonly text: string }[] {
+  const chain: { path: string; text: string }[] = []
+  for (let current = group; current; current = parentOf(current)) {
+    const text = contexts.get(current)
+    if (text) chain.unshift({ path: current, text })
+  }
+  return chain
+}
+
 /** Every path with all of its ancestors. */
 export function withAncestors(paths: Iterable<string>): Set<string> {
   const all = new Set<string>()

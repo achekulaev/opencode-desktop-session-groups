@@ -8,7 +8,7 @@ const object = (properties: Record<string, unknown>, required: string[] = []) =>
   additionalProperties: false,
 })
 
-const groupShape = object({ path: { type: "string" }, directory: { type: "string" } }, ["path"])
+const groupShape = object({ path: { type: "string" }, directory: { type: "string" }, context: { type: "string" } }, ["path"])
 
 /** What the server part keeps about each group, and the methods the desktop part edits it with. */
 export const SessionGroups = Rpc.define({
@@ -19,9 +19,15 @@ export const SessionGroups = Rpc.define({
       output: object({ groups: { type: "array", items: groupShape }, home: { type: "string" } }, ["groups", "home"]),
     },
     save: {
-      input: object({ path: { type: "string" }, directory: { type: ["string", "null"] } }, ["path"]),
+      input: object(
+        { path: { type: "string" }, directory: { type: ["string", "null"] }, context: { type: ["string", "null"] } },
+        ["path"],
+      ),
       output: groupShape,
-      errors: { invalid_directory: object({ directory: { type: "string" }, reason: { type: "string" } }, ["directory", "reason"]) },
+      errors: {
+        invalid_directory: object({ directory: { type: "string" }, reason: { type: "string" } }, ["directory", "reason"]),
+        invalid_context: object({ reason: { type: "string" } }, ["reason"]),
+      },
     },
     rename: {
       input: object({ from: { type: "string" }, to: { type: "string" } }, ["from", "to"]),
@@ -41,10 +47,15 @@ export const SessionGroups = Rpc.define({
   },
 })
 
-/** A group as the server part keeps it. A group with no `directory` inherits its parent's default folder. */
+/**
+ * A group as the server part keeps it. A group with no `directory` inherits its parent's default folder. Its
+ * `context` goes to the model with every request in its sessions, and in its subgroups' sessions, after the context
+ * of its parent groups.
+ */
 export interface GroupDefinition {
   readonly path: string
   readonly directory?: string
+  readonly context?: string
 }
 
 export interface GroupList {
@@ -58,7 +69,8 @@ export function groupsApi(client: OpenCodeClient) {
   const rpc = client.rpc(SessionGroups)
   return {
     list: async () => (await rpc.list({})) as GroupList,
-    save: async (path: string, directory: string | null) => (await rpc.save({ path, directory })) as GroupDefinition,
+    save: async (path: string, directory: string | null, context: string | null) =>
+      (await rpc.save({ path, directory, context })) as GroupDefinition,
     rename: async (from: string, to: string) => void (await rpc.rename({ from, to })),
     remove: async (path: string) => void (await rpc.remove({ path })),
     import: async (paths: readonly string[]) => void (await rpc.import({ paths: [...paths] })),

@@ -1,6 +1,6 @@
 import { Show, createSignal, onCleanup } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
-import { joinPath, nameOf, normalizePath, shortFolder } from "./groups"
+import { displayPath, joinPath, MAX_CONTEXT_LENGTH, nameOf, normalizePath, shortFolder } from "./groups"
 
 export interface GroupDialogOptions {
   readonly title: string
@@ -8,21 +8,24 @@ export interface GroupDialogOptions {
   readonly parent?: string
   readonly name: string
   readonly directory: string
+  readonly context: string
   /** The name may hold `/` to make subgroups, as when creating a group. */
   readonly nested: boolean
   readonly submit: string
   /** The edited group's path; undefined when creating one. */
   readonly current?: string
   /** Saves the group. Throw to keep the dialog open with the error's message; an empty message shows none. */
-  save(input: { path: string; directory: string | undefined }): Promise<void>
+  save(input: { path: string; directory: string | undefined; context: string | undefined }): Promise<void>
 }
 
-/** Opens the dialog that names a group and sets its default folder. Resolves once the dialog closes. */
+/** Opens the dialog that names a group and sets its default folder and context. Resolves once the dialog closes. */
 export function createGroupDialog(
   ctx: Context,
   context: {
     /** Where sessions start when the group sets no folder: its parent's chain, else home. */
     inherited(parent: string | undefined): { directory: string; from?: string } | undefined
+    /** The context the group's parents give its sessions, outermost first. */
+    contexts(parent: string | undefined): readonly { path: string; text: string }[]
     home(): string | undefined
     exists(path: string): boolean
   },
@@ -39,6 +42,7 @@ export function createGroupDialog(
     const home = context.home()
     const [name, setName] = createSignal(props.options.name)
     const [directory, setDirectory] = createSignal(shortFolder(props.options.directory, home))
+    const [text, setText] = createSignal(props.options.context)
     const [error, setError] = createSignal<string>()
     const [busy, setBusy] = createSignal(false)
 
@@ -47,6 +51,12 @@ export function createGroupDialog(
       if (!folder) return "the home folder"
       const shown = shortFolder(folder.directory, home)
       return folder.from ? `${shown}, from ${nameOf(folder.from)}` : `${shown}, the home folder`
+    }
+
+    const inheritedContext = () => {
+      const chain = context.contexts(props.options.parent)
+      if (chain.length === 0) return ""
+      return ` It comes after the context of ${chain.map((entry) => displayPath(entry.path)).join(", then ")}.`
     }
 
     const pathOf = (): string | { error: string } => {
@@ -63,10 +73,12 @@ export function createGroupDialog(
       if (busy()) return
       const path = pathOf()
       if (typeof path !== "string") return void setError(path.error)
+      if (text().trim().length > MAX_CONTEXT_LENGTH)
+        return void setError(`The context is too long: keep it under ${MAX_CONTEXT_LENGTH.toLocaleString()} characters.`)
       setBusy(true)
       setError(undefined)
       try {
-        await props.options.save({ path, directory: directory().trim() || undefined })
+        await props.options.save({ path, directory: directory().trim() || undefined, context: text().trim() || undefined })
         props.dialog.close()
       } catch (failure) {
         const text = failure instanceof Error ? failure.message : String(failure)
@@ -138,6 +150,29 @@ export function createGroupDialog(
               New sessions in this group start here. Leave it empty to use {inherited()}.
             </span>
           </div>
+          <label class="sf-field">
+            <span class="sf-field-label">Context</span>
+            <textarea
+              class="sf-textarea"
+              aria-label="Context"
+              rows={6}
+              placeholder="What every session in this group should know: the project, where its code lives, how to work on it…"
+              value={text()}
+              onInput={(event) => {
+                setText(event.currentTarget.value)
+                setError(undefined)
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.isComposing || !(event.metaKey || event.ctrlKey)) return
+                event.preventDefault()
+                void submit()
+              }}
+            />
+            <span class="sf-field-hint">
+              Sessions in this group and its subgroups get this with every message, as instructions the chat doesn't
+              show.{inheritedContext()}
+            </span>
+          </label>
           <Show when={error()}>
             <p class="sf-field-error" role="alert">
               {error()}

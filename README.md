@@ -26,6 +26,8 @@ and keep finished work out of the sidebar without losing it.
 - **What needs you comes first.** Inside each group, unread sessions are listed first, then running ones, then the
   rest, each newest first. The time on each row is when the session last did something: a run started or finished.
 - **A folder for each group.** Give a group a default folder, and its new sessions start there.
+- **Context for each group.** Write what every session in a group should know, and the model gets it with every
+  message in the group's sessions.
 - **Archive without losing track.** **File away in group…** moves a session to a group and archives it in one step.
   It leaves OpenCode's sidebar but stays in its group here.
 - **Search everything.** Search every session, archived ones included, by title, project folder or group name.
@@ -74,6 +76,11 @@ Each session's group is saved on the session itself, so removing and reinstallin
   The **Sessions** tab shows a dot when any session is unread, and a spinner while at least one session is running.
 - **Create a group:** use the group button at the top of the panel. Type `Work/Client` to make a subgroup. You can
   give the group a default folder. A group without one uses its parent group's, and then your home folder.
+- **Give a group context:** write it in the **Context** field of the New group or Edit group dialog. The model gets it
+  with every message in the group's sessions and their subagents, as instructions the chat doesn't show. Subgroups
+  get their parent groups' context first, then their own. Edits apply from the next message, also in existing
+  sessions, and a session moved into or out of a group gains or loses its context the same way. **Cmd+Enter** in
+  the field saves.
 - **New session:** pick **New session** in a group's `⋯` menu, or in Ungrouped's. It starts in the group's default
   folder, with the model of the session you're in, or of the session you used last. Ungrouped sessions start in
   your home folder.
@@ -86,8 +93,8 @@ Each session's group is saved on the session itself, so removing and reinstallin
 - **Unread:** **Mark as unread** in a session's menu adds the unread dot, and opening the session clears it. These
   marks belong to the panel: OpenCode's sidebar, tabs and its own **Mark as unread** don't share them. **Mark as
   read** clears both kinds.
-- **Edit or delete a group:** use the group's `⋯` menu to rename it, change its default folder, add a subgroup or
-  delete it. Deleting a group moves its sessions to the parent group, or to Ungrouped. It never deletes sessions.
+- **Edit or delete a group:** use the group's `⋯` menu to rename it, change its default folder or context, add a
+  subgroup or delete it. Deleting a group moves its sessions to the parent group, or to Ungrouped. It never deletes sessions.
 - **Right-click** a session or a group to open its `⋯` menu.
 
 ### What the rows show
@@ -151,8 +158,8 @@ session's folder as the resource. OpenCode allows it by default. To be asked fir
 
 - **A session's group** is saved on the session, in its metadata under the `session-groups` key. Every client of the
   same server sees it.
-- **Groups and their default folders** are saved by the plugin's server part, so the panel and the agent tools share
-  them.
+- **Groups, their default folders and their context** are saved by the plugin's server part, so the panel and the
+  agent tools share them, and the server adds the context to each model request.
 - **Collapsed groups, the archived toggle and unread marks** are saved in OpenCode Desktop. The agent tools don't
   see them.
 - **Archiving** uses OpenCode's own archive, the same as **Cmd+Shift+S**.

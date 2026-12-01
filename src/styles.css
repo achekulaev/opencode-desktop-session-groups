@@ -386,6 +386,45 @@
   min-width: 0;
 }
 
+/* A multi-line field drawn like the app's text fields. */
+.sf-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 112px;
+  max-height: 320px;
+  padding: 6px 8px;
+  resize: vertical;
+  border: 0;
+  border-radius: 6px;
+  outline: 1px solid transparent;
+  outline-offset: -1px;
+  background: var(--v2-background-bg-base, transparent);
+  box-shadow: var(--v2-elevation-input, 0 0 0 1px rgba(127, 127, 127, 0.3));
+  color: inherit;
+  font: inherit;
+  line-height: 1.5;
+  transition:
+    background 85ms ease-out,
+    box-shadow 85ms ease-out;
+}
+
+.sf-textarea::placeholder {
+  color: var(--v2-text-text-faint, gray);
+}
+
+@media (hover: hover) {
+  .sf-textarea:hover:not(:focus) {
+    box-shadow:
+      inset 0 0 0 100vmax var(--v2-overlay-simple-overlay-hover, rgba(127, 127, 127, 0.1)),
+      var(--v2-elevation-input, 0 0 0 1px rgba(127, 127, 127, 0.3));
+  }
+}
+
+.sf-textarea:focus {
+  outline-color: var(--v2-border-border-focus, Highlight);
+  box-shadow: none;
+}
+
 .sf-field-hint {
   color: var(--v2-text-text-muted, inherit);
   font-size: var(--font-size-small, 12px);
