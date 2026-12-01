@@ -25,15 +25,19 @@ and keep finished work out of the sidebar without losing it.
   colour, and a spinner takes the count's place while something in it is running.
 - **What needs you comes first.** Inside each group, unread sessions are listed first, then running ones, then the
   rest, each newest first. The time on each row is when the session last did something: a run started or finished.
+- **Subagents on demand.** A session that started subagents gets a chevron on hover. Click it to list them under the
+  session, as running or idle. They stay hidden until you do, and the subagent you're reading always shows.
 - **A folder for each group.** Give a group a default folder, and its new sessions start there.
 - **Context for each group.** Write what every session in a group should know, and the model gets it with every
   message in the group's sessions.
 - **Archive without losing track.** **File away in group…** moves a session to a group and archives it in one step.
   It leaves OpenCode's sidebar but stays in its group here.
 - **Search everything.** Search every session, archived ones included, by title, project folder or group name.
+  Subagents whose titles match show under their session too.
 - **The agent can organize too.** The plugin gives the agent tools to list groups, move sessions and start new
   sessions in a group. They work from the terminal as well.
-- **It remembers.** Collapsed groups, the archived toggle and your unread marks are kept across app restarts.
+- **It remembers.** Collapsed groups, the archived toggle and your unread marks are kept across app restarts. Which
+  sessions show their subagents is forgotten when the app restarts.
 
 ## Requirements
 
@@ -96,12 +100,21 @@ Each session's group is saved on the session itself, so removing and reinstallin
 - **Edit or delete a group:** use the group's `⋯` menu to rename it, change its default folder or context, add a
   subgroup or delete it. Deleting a group moves its sessions to the parent group, or to Ungrouped. It never deletes sessions.
 - **Right-click** a session or a group to open its `⋯` menu.
+- **Subagents:** hover a session, or move keyboard focus to it, and its status dot turns into a chevron if it started
+  any subagents. The first hover asks the server, so the chevron can take a moment to appear. Click the chevron to show
+  or hide them; clicking the rest of the row still opens the session. Subagents are listed under it, oldest first, and
+  one that started subagents of its own expands the same way. Click a subagent to open its conversation. They have no
+  menu, can't be dragged, are never unread, and don't count in group counts.
+- **The session you're reading** is highlighted, and the panel scrolls to it when you switch sessions. When it's a
+  subagent of a collapsed session, it shows under that session on its own, with the subagents above it if it's nested
+  deeper, until you switch to another session. If its group is collapsed, nothing shows.
 
 ### What the rows show
 
 | Row | Shows |
 | --- | --- |
-| Session | A spinner while it runs, else a dot when it's unread (red when its last run failed). Its title, bold while unread. When it last did something: `now`, `5m`, `3h`, `2d`, then a date. |
+| Session | A spinner while it or one of its subagents runs, else a dot when it's unread (red when its last run failed). On hover, a chevron in its place if it started subagents. Its title, bold while unread. When it last did something: `now`, `5m`, `3h`, `2d`, then a date. |
+| Subagent | One step in from the session that started it. A spinner while it or one of its own subagents runs, else a faint dot, and a chevron on hover if it started subagents. Its title and when it last did something. |
 | Group | An open or closed folder, which turns into a chevron on hover. Its name, and how many sessions it and its subgroups hold. |
 
 A group's count changes in two cases:
@@ -161,7 +174,7 @@ session's folder as the resource. OpenCode allows it by default. To be asked fir
 - **Groups, their default folders and their context** are saved by the plugin's server part, so the panel and the
   agent tools share them, and the server adds the context to each model request.
 - **Collapsed groups, the archived toggle and unread marks** are saved in OpenCode Desktop. The agent tools don't
-  see them.
+  see them. Which sessions show their subagents is kept in memory only.
 - **Archiving** uses OpenCode's own archive, the same as **Cmd+Shift+S**.
 
 The panel lists the sessions of OpenCode Desktop's own server only.

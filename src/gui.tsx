@@ -5,6 +5,7 @@ import { createHeaderGroup, createPanelView, Spinner } from "./panel"
 import { initialPrefs, LEGACY_PREFS_KEY, migratePrefs, PrefsSchema } from "./prefs"
 import { createSessionIndex } from "./sessions"
 import { createGroupSettings } from "./settings"
+import { createSubagentIndex } from "./subagents"
 import folderOpen from "./icons/folder-open.svg?raw"
 import css from "./styles.css?inline"
 
@@ -20,9 +21,10 @@ export default Plugin.define({
     migratePrefs(ctx.stores.prefs)
 
     const index = createSessionIndex(ctx)
+    const subagents = createSubagentIndex(ctx, index)
     const settings = createGroupSettings(ctx, ctx.stores.prefs)
     const actions = createActions(ctx, index, settings, ctx.stores.prefs)
-    const SessionsView = createPanelView(ctx, index, settings, actions, ctx.icons)
+    const SessionsView = createPanelView(ctx, index, subagents, settings, actions, ctx.icons)
     const HeaderGroup = createHeaderGroup(ctx, actions)
 
     // Pinned, so the panel is in every session's side region and stays there as you jump between sessions.
@@ -61,6 +63,7 @@ export default Plugin.define({
       list: () => [tab],
       focus: () => {
         index.refresh()
+        subagents.refresh()
         settings.refresh()
       },
       render: (props) => <SessionsView panel={props} />,

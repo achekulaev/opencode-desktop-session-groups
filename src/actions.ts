@@ -380,16 +380,25 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
   const synced = (session: SessionRef) =>
     session.server.data.session.get(session.id) as SessionInfo | undefined
 
-  /** Root sessions that are running, or whose subagents are, as the app's sidebar decides it. Reactive. */
-  const workingRoots = createMemo(() => {
-    const roots = new Set<string>()
+  /**
+   * Sessions that are running, or whose subagents are, as the app's sidebar decides it for root sessions: a running
+   * session and every session above it, up to its root. Reactive.
+   */
+  const workingSessions = createMemo(() => {
+    const working = new Set<string>()
     const data = builtinServer(ctx)?.data
-    if (!data) return roots
+    if (!data) return working
     const busy = (id: string) =>
       data.session.status(id) === "running" || data.session.pending.list(id).some((item) => item.type !== "synthetic")
-    for (const info of data.session.list()) if (busy(info.id)) roots.add(data.session.root(info.id))
-    for (const id of data.session.active()) roots.add(data.session.root(id))
-    return roots
+    const add = (id: string) => {
+      for (let current: string | undefined = id; current && !working.has(current); ) {
+        working.add(current)
+        current = (data.session.get(current) as SessionInfo | undefined)?.parentID
+      }
+    }
+    for (const info of data.session.list()) if (busy(info.id)) add(info.id)
+    for (const id of data.session.active()) add(id)
+    return working
   })
 
   return {
@@ -405,7 +414,7 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
             (entry) =>
               (prefs.value.showArchived || !entry.archived) &&
               (isUnread(entry) || isMarkedUnread(entry.id)) &&
-              !workingRoots().has(entry.id),
+              !workingSessions().has(entry.id),
           ).length,
     ),
     home: () => settings.home(),
@@ -430,10 +439,10 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
 
     /** Finished since last viewed, or marked unread here. Reactive. */
     unread: (entry: SessionEntry) => isUnread(entry) || isMarkedUnread(entry.id),
-    /** The session or one of its subagents is working. Reactive. */
-    working: (sessionID: string) => workingRoots().has(sessionID),
+    /** The session, root or subagent, or one of its subagents is working. Reactive. */
+    working: (sessionID: string) => workingSessions().has(sessionID),
     /** At least one session is working. Reactive. */
-    anyWorking: () => workingRoots().size > 0,
+    anyWorking: () => workingSessions().size > 0,
     markUnread: (sessionID: string) => setMarked(sessionID, true),
     markRead,
 

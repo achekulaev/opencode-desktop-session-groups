@@ -142,6 +142,50 @@
   transform: rotate(90deg);
 }
 
+/* A session's subagent chevron: a button of its own beside the row's main one, laid over the status slot. Like a
+   group's folder, the status gives way to it while the row is hovered or has keyboard focus. */
+.sf-expand {
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm, 4px);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.sf-expand .sf-chevron {
+  display: inline-flex;
+}
+
+.sf-expand:hover .sf-chevron {
+  color: var(--v2-icon-icon-base, currentColor);
+}
+
+.sf-expand:focus-visible {
+  outline: 2px solid var(--v2-border-border-focus, #4c8dff);
+  outline-offset: -2px;
+}
+
+.sf-session:is(:hover, :has(:focus-visible)) .sf-expand {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sf-session:has(.sf-expand):is(:hover, :has(:focus-visible)) .sf-status {
+  visibility: hidden;
+}
+
 .sf-icon {
   display: inline-flex;
   flex: none;

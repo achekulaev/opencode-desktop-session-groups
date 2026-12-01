@@ -1,13 +1,16 @@
-import { For, Match, Show, Switch, createMemo, createSignal, onCleanup } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js"
 import type { Context, IconName, PanelProps, SlotMap, UiMenuEntry } from "@opencode/plugin/gui"
 import type { Actions } from "./actions"
 import { buildTree, displayPath, nameOf, shortFolder, type GroupNode, type SessionEntry } from "./groups"
 import { UNGROUPED } from "./prefs"
 import type { SessionIndex } from "./sessions"
 import type { GroupSettings } from "./settings"
+import { MAX_DEPTH, type SubagentEntry, type SubagentIndex } from "./subagents"
 
 const DRAG_TYPE = "application/x-session-groups"
 const MINUTE = 60_000
+/** How long typing pauses before the search asks the server for matching subagents. */
+const SEARCH_DELAY_MS = 250
 
 const basename = (path: string) => path.replace(/\/+$/, "").split("/").pop() ?? path
 
@@ -53,6 +56,7 @@ function openRowMenu(event: MouseEvent, row: HTMLElement | undefined) {
 export function createPanelView(
   ctx: Context,
   index: SessionIndex,
+  subagents: SubagentIndex,
   settings: GroupSettings,
   actions: Actions,
   icons: { readonly folderOpen: IconName },
@@ -71,9 +75,33 @@ export function createPanelView(
     </span>
   )
 
+  /** Over a session's status slot: shows or hides its subagents, once it's known to have any. */
+  const ExpandButton = (props: { id: string }) => {
+    const open = () => subagents.isExpanded(props.id)
+    return (
+      <Show when={subagents.has(props.id)}>
+        <button
+          type="button"
+          class="sf-expand"
+          aria-label={open() ? "Hide subagents" : "Show subagents"}
+          aria-expanded={open()}
+          onClick={() => subagents.toggle(props.id)}
+        >
+          <span class="sf-chevron" data-open={flag(open())}>
+            <ui.Icon name="chevron-right" size="small" />
+          </span>
+        </button>
+      </Show>
+    )
+  }
+
+  /** A session row's tree item is expanded while its subagents are, once it's known to have any. */
+  const expandable = (id: string) => (subagents.has(id) ? subagents.isExpanded(id) : undefined)
+
   return function SessionsView(props: { panel: PanelProps }) {
     void index.ensure()
     void settings.ensure()
+    subagents.ensure()
 
     const [query, setQuery] = createSignal("")
     const [drop, setDrop] = createSignal<string | undefined>()
@@ -81,9 +109,68 @@ export function createPanelView(
     const timer = setInterval(() => setNow(Date.now()), MINUTE)
     onCleanup(() => clearInterval(timer))
 
-    const needle = () => query().trim().toLowerCase()
+    const term = createMemo(() => query().trim())
+    const needle = () => term().toLowerCase()
     const searching = () => needle().length > 0
     const currentID = () => props.panel.session.id
+
+    /**
+     * The subagents from a root session down to the given one, top first, with that root session. Undefined for a root
+     * session, and while part of the line is unknown.
+     */
+    const lineOf = (id: string) => {
+      const line: string[] = []
+      for (let entry = subagents.get(id); entry && line.length < MAX_DEPTH; entry = subagents.get(entry.parentID)) {
+        line.unshift(entry.id)
+        if (index.get(entry.parentID)) return { root: entry.parentID, line }
+      }
+      return undefined
+    }
+
+    // The current session is a subagent: find the subagents above it, to show it under its root session.
+    createEffect(() => {
+      const id = currentID()
+      if (index.state.status === "ready" && !index.get(id)) untrack(() => void subagents.trace(id))
+    })
+
+    // Subagents aren't in the index, so a search also asks the server for matching ones.
+    createEffect(() => {
+      const q = term()
+      if (!q) return
+      const controller = new AbortController()
+      const delay = setTimeout(() => void subagents.search(q, controller.signal), SEARCH_DELAY_MS)
+      onCleanup(() => {
+        clearTimeout(delay)
+        controller.abort()
+      })
+    })
+
+    /** Subagents whose titles match the search, with the subagents above them, by their root session. */
+    const matches = createMemo(() => {
+      const q = needle()
+      const byRoot = new Map<string, string[]>()
+      if (!q) return byRoot
+      for (const entry of subagents.entries()) {
+        if (!entry.title.toLowerCase().includes(q)) continue
+        const found = lineOf(entry.id)
+        if (found) byRoot.set(found.root, [...(byRoot.get(found.root) ?? []), ...found.line])
+      }
+      return byRoot
+    })
+
+    /** Subagents that show under a collapsed session: the line down to the current session, and to search matches. */
+    const pinned = createMemo(() => new Set([...(lineOf(currentID())?.line ?? []), ...[...matches().values()].flat()]))
+
+    // Each time the current session changes, its row scrolls into view once it shows, unless the user acts first.
+    const [reveal, setReveal] = createSignal<string>()
+    createEffect(on(currentID, (id) => setReveal(id)))
+    const stopReveal = () => setReveal(undefined)
+    const revealRow = (id: () => string, row: () => HTMLElement | undefined) =>
+      createEffect(() => {
+        if (reveal() !== id()) return
+        stopReveal()
+        requestAnimationFrame(() => row()?.scrollIntoView({ block: "nearest" }))
+      })
 
     /** Unread sessions first, then running ones, then the rest. A running session counts as running, as its row shows. */
     const rank = (entry: SessionEntry) => (actions.working(entry.id) ? 1 : actions.unread(entry) ? 0 : 2)
@@ -91,13 +178,15 @@ export function createPanelView(
     const tree = createMemo(() => {
       const q = needle()
       const groupMatches = (path: string) => path.toLowerCase().split("/").some((name) => name.includes(q))
+      // While searching, a root session also shows for its matching subagents.
       const sessions = index
         .entries()
         .filter((entry) =>
           q
             ? entry.title.toLowerCase().includes(q) ||
               basename(entry.directory).toLowerCase().includes(q) ||
-              (entry.group !== undefined && groupMatches(entry.group))
+              (entry.group !== undefined && groupMatches(entry.group)) ||
+              matches().has(entry.id)
             : actions.showArchived() || !entry.archived,
         )
       return buildTree(actions.knownGroups(), sessions, q ? { prune: true, keep: (path) => groupMatches(nameOf(path)), rank } : { rank })
@@ -175,59 +264,118 @@ export function createPanelView(
             ]),
       ]
       let row: HTMLDivElement | undefined
+      revealRow(id, () => row)
       return (
-        <div
-          ref={row}
-          class="sf-row sf-session"
-          style={{ "--sf-depth": String(rowProps.depth) }}
-          role="treeitem"
-          aria-current={id() === currentID() ? "true" : undefined}
-          data-active={flag(id() === currentID())}
-          data-archived={flag(!!rowProps.entry.archived)}
-          data-unread={flag(unread() && !working())}
-          data-working={flag(working())}
-          onContextMenu={(event) => openRowMenu(event, row)}
-        >
-          <button
-            type="button"
-            class="sf-main"
-            title={`${rowProps.entry.title}\n${rowProps.entry.directory}${rowProps.entry.archived ? "\nArchived" : ""}`}
-            draggable={true}
-            onDragStart={(event) => {
-              event.dataTransfer?.setData(DRAG_TYPE, id())
-              if (event.dataTransfer) event.dataTransfer.effectAllowed = "move"
-            }}
-            onDragEnd={() => setDrop(undefined)}
-            onClick={() => actions.open(id())}
+        <div role="treeitem" aria-current={id() === currentID() ? "true" : undefined} aria-expanded={expandable(id())}>
+          <div
+            ref={row}
+            class="sf-row sf-session"
+            style={{ "--sf-depth": String(rowProps.depth) }}
+            data-active={flag(id() === currentID())}
+            data-archived={flag(!!rowProps.entry.archived)}
+            data-unread={flag(unread() && !working())}
+            data-working={flag(working())}
+            onContextMenu={(event) => openRowMenu(event, row)}
+            onPointerEnter={() => void subagents.probe(id())}
+            onFocusIn={() => void subagents.probe(id())}
           >
-            {/* Under the group's folder icon: a spinner while working, else a dot, orange when unread. */}
-            <span class="sf-status">
-              <Show
-                when={working()}
-                fallback={
-                  <Show when={unread()} fallback={<span class="sf-idle" aria-hidden="true" />}>
-                    <span
-                      class="sf-unread"
-                      data-failed={flag(rowProps.entry.failed)}
-                      role="img"
-                      aria-label={rowProps.entry.failed ? "Unread, failed" : "Unread"}
-                    />
-                  </Show>
-                }
-              >
-                <Spinner />
+            <button
+              type="button"
+              class="sf-main"
+              title={`${rowProps.entry.title}\n${rowProps.entry.directory}${rowProps.entry.archived ? "\nArchived" : ""}`}
+              draggable={true}
+              onDragStart={(event) => {
+                event.dataTransfer?.setData(DRAG_TYPE, id())
+                if (event.dataTransfer) event.dataTransfer.effectAllowed = "move"
+              }}
+              onDragEnd={() => setDrop(undefined)}
+              onClick={() => actions.open(id())}
+            >
+              {/* Under the group's folder icon: a spinner while working, else a dot, orange when unread. */}
+              <span class="sf-status">
+                <Show
+                  when={working()}
+                  fallback={
+                    <Show when={unread()} fallback={<span class="sf-idle" aria-hidden="true" />}>
+                      <span
+                        class="sf-unread"
+                        data-failed={flag(rowProps.entry.failed)}
+                        role="img"
+                        aria-label={rowProps.entry.failed ? "Unread, failed" : "Unread"}
+                      />
+                    </Show>
+                  }
+                >
+                  <Spinner />
+                </Show>
+              </span>
+              <span class="sf-label" data-text={rowProps.entry.title}>{rowProps.entry.title}</span>
+              <Show when={searching()}>
+                <span class="sf-meta sf-project">{basename(rowProps.entry.directory)}</span>
               </Show>
-            </span>
-            <span class="sf-label" data-text={rowProps.entry.title}>{rowProps.entry.title}</span>
-            <Show when={searching()}>
-              <span class="sf-meta sf-project">{basename(rowProps.entry.directory)}</span>
-            </Show>
-            <span class="sf-meta sf-trailing">{age(rowProps.entry.updated, now(), ctx.locale.locale())}</span>
-          </button>
-          <div class="sf-actions">
-            <ui.Menu label="Session actions" trigger="icon" icon="outline-dots" placement="bottom-end" items={items()} />
+              <span class="sf-meta sf-trailing">{age(rowProps.entry.updated, now(), ctx.locale.locale())}</span>
+            </button>
+            <ExpandButton id={id()} />
+            <div class="sf-actions">
+              <ui.Menu label="Session actions" trigger="icon" icon="outline-dots" placement="bottom-end" items={items()} />
+            </div>
           </div>
+          <Subagents parent={id()} depth={rowProps.depth + 1} />
         </div>
+      )
+    }
+
+    /** A subagent's session: no menu, no dragging, and never unread. */
+    function SubagentRow(rowProps: { entry: SubagentEntry; depth: number }) {
+      const id = () => rowProps.entry.id
+      const working = () => actions.working(id())
+      let row: HTMLDivElement | undefined
+      revealRow(id, () => row)
+      return (
+        <div role="treeitem" aria-current={id() === currentID() ? "true" : undefined} aria-expanded={expandable(id())}>
+          <div
+            ref={row}
+            class="sf-row sf-session"
+            style={{ "--sf-depth": String(rowProps.depth) }}
+            data-active={flag(id() === currentID())}
+            data-working={flag(working())}
+            onPointerEnter={() => void subagents.probe(id())}
+            onFocusIn={() => void subagents.probe(id())}
+          >
+            <button
+              type="button"
+              class="sf-main"
+              title={`${rowProps.entry.title}\n${rowProps.entry.directory}`}
+              onClick={() => actions.open(id())}
+            >
+              {/* A spinner while it or one of its own subagents is working, else a faint dot. */}
+              <span class="sf-status">
+                <Show when={working()} fallback={<span class="sf-idle" aria-hidden="true" />}>
+                  <Spinner />
+                </Show>
+              </span>
+              <span class="sf-label" data-text={rowProps.entry.title}>{rowProps.entry.title}</span>
+              <span class="sf-meta sf-trailing">{age(rowProps.entry.updated, now(), ctx.locale.locale())}</span>
+            </button>
+            <ExpandButton id={id()} />
+          </div>
+          <Subagents parent={id()} depth={rowProps.depth + 1} />
+        </div>
+      )
+    }
+
+    /** A session's subagents: all of them while it's expanded, else only the pinned ones. */
+    function Subagents(listProps: { parent: string; depth: number }) {
+      const shown = createMemo(() => {
+        const all = subagents.childrenOf(listProps.parent)
+        return subagents.isExpanded(listProps.parent) ? all : all.filter((entry) => pinned().has(entry.id))
+      })
+      return (
+        <Show when={shown().length > 0}>
+          <div role="group">
+            <For each={shown()}>{(entry) => <SubagentRow entry={entry} depth={listProps.depth} />}</For>
+          </div>
+        </Show>
       )
     }
 
@@ -342,7 +490,7 @@ export function createPanelView(
     }
 
     return (
-      <div class="sf-root">
+      <div class="sf-root" onPointerDown={stopReveal} onKeyDown={stopReveal}>
         <div class="sf-toolbar">
           <input
             class="sf-search"
@@ -375,11 +523,14 @@ export function createPanelView(
               label="Refresh"
               variant="ghost"
               busy={index.state.refreshing}
-              onClick={() => index.refresh()}
+              onClick={() => {
+                index.refresh()
+                subagents.refresh()
+              }}
             />
           </ui.Tooltip>
         </div>
-        <div class="sf-scroll" role="tree" aria-label="Session groups">
+        <div class="sf-scroll" role="tree" aria-label="Session groups" onScroll={stopReveal}>
           <Switch>
             <Match when={index.state.status === "error"}>
               <div class="sf-empty">
