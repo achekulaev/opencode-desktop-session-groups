@@ -71,7 +71,7 @@ Each session's group is saved on the session itself, so removing and reinstallin
 ## Use
 
 - **Open the panel:** open the side panel of any session, or run **Show Sessions panel** from the command palette.
-  The **Sessions** tab shows a dot when any session is unread.
+  The **Sessions** tab shows a dot when any session is unread, and a spinner while at least one session is running.
 - **Create a group:** use the group button at the top of the panel. Type `Work/Client` to make a subgroup. You can
   give the group a default folder. A group without one uses its parent group's, and then your home folder.
 - **New session:** pick **New session** in a group's `⋯` menu, or in Ungrouped's. It starts in the group's default

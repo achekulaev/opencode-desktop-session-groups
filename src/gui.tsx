@@ -1,7 +1,7 @@
 import { Show } from "solid-js"
 import { Command, Panel, Plugin, Slot, Store, Style, type PanelTab } from "@opencode/plugin/gui"
 import { createActions } from "./actions"
-import { createHeaderGroup, createPanelView } from "./panel"
+import { createHeaderGroup, createPanelView, Spinner } from "./panel"
 import { initialPrefs, LEGACY_PREFS_KEY, migratePrefs, PrefsSchema } from "./prefs"
 import { createSessionIndex } from "./sessions"
 import { createGroupSettings } from "./settings"
@@ -30,17 +30,24 @@ export default Plugin.define({
       id: "main",
       get title() {
         const count = actions.unreadCount()
-        return count > 0 ? `Sessions, ${count} unread` : "Sessions"
+        const parts = ["Sessions"]
+        if (count > 0) parts.push(`${count} unread`)
+        if (actions.anyWorking()) parts.push("working")
+        return parts.join(", ")
       },
       pinned: true,
       label: () => {
-        // The tab strip shows the dot even while the panel has not been opened yet.
+        // The tab strip shows the dot and spinner even while the panel has not been opened yet.
         void index.ensure()
         return (
           <span class="sf-tab-label">
             Sessions
             <Show when={actions.unreadCount() > 0}>
               <span class="sf-unread sf-tab-dot" aria-hidden="true" />
+            </Show>
+            {/* While at least one session is working, so it shows from other tabs too. */}
+            <Show when={actions.anyWorking()}>
+              <Spinner size={12} />
             </Show>
           </span>
         )

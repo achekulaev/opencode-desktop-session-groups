@@ -26,14 +26,19 @@ function age(time: number, now: number, locale: string) {
 const flag = (on: boolean | undefined) => (on ? "" : undefined)
 
 /** The app's own activity ring, styled by the app, as its sidebar shows a working session. */
-const Spinner = () => (
+export const Spinner = (props: { size?: number }) => (
   <span
     class="sf-working"
     data-component="activity-ring"
     data-slot="spinner-dots"
     role="img"
     aria-label="Working"
-    style={{ "--spinner-width": "14px", "--spinner-height": "14px" }}
+    style={{
+      width: `${props.size ?? 14}px`,
+      height: `${props.size ?? 14}px`,
+      "--spinner-width": `${props.size ?? 14}px`,
+      "--spinner-height": `${props.size ?? 14}px`,
+    }}
   />
 )
 

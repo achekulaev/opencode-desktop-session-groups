@@ -45,8 +45,8 @@
 }
 
 /*
- * The indent sits outside the row, so the hover and selection background starts where the row's content does. A
- * group's chevron steps in 16px per level; a session's title lines up under its group's name.
+ * The indent sits outside the row, so the hover and selection background starts where the row's content does.
+ * Groups and sessions step in 16px per level, so a session's status sits where a subgroup's folder icon would.
  */
 .sf-row {
   margin-left: calc(var(--sf-depth, 0) * 16px);
@@ -63,12 +63,6 @@
 
 .sf-row[data-active] {
   background: var(--v2-overlay-simple-overlay-pressed, rgba(127, 127, 127, 0.18));
-}
-
-/* A session row starts where its group's row does, so its status sits under the group's folder icon and its
-   title under the group's name. */
-.sf-session {
-  margin-left: calc((var(--sf-depth, 1) - 1) * 16px);
 }
 
 .sf-status {

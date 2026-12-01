@@ -428,6 +428,8 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
     unread: (entry: SessionEntry) => isUnread(entry) || isMarkedUnread(entry.id),
     /** The session or one of its subagents is working. Reactive. */
     working: (sessionID: string) => workingRoots().has(sessionID),
+    /** At least one session is working. Reactive. */
+    anyWorking: () => workingRoots().size > 0,
     markUnread: (sessionID: string) => setMarked(sessionID, true),
     markRead,
 
