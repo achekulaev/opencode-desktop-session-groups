@@ -11,7 +11,7 @@ OpenCode's own sidebar lists sessions by project. This panel lets you sort them 
 and keep finished work out of the sidebar without losing it.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/achekulaev/opencode-desktop-session-groups/main/docs/screenshot.png" width="441" alt="The Sessions panel in OpenCode Desktop, with sessions in groups and the Ungrouped section" />
+  <img src="https://raw.githubusercontent.com/achekulaev/opencode-desktop-session-groups/main/docs/screenshot.png" width="446" alt="The Sessions panel in OpenCode Desktop, with sessions in groups and the Ungrouped section" />
 </p>
 
 ---
