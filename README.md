@@ -11,7 +11,7 @@ OpenCode's own sidebar lists sessions by project. This panel lets you sort them 
 and keep finished work out of the sidebar without losing it.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/achekulaev/opencode-desktop-session-groups/main/docs/screenshot.png" width="446" alt="The Sessions panel in OpenCode Desktop, with sessions in groups and the Ungrouped section" />
+  <img src="https://raw.githubusercontent.com/achekulaev/opencode-desktop-session-groups/main/docs/screenshot.png" width="423" alt="The Sessions panel in OpenCode Desktop, with sessions in groups and the Ungrouped section" />
 </p>
 
 ---
@@ -207,6 +207,13 @@ Requires Node 18 or newer.
 
 The panel code is in `src/gui.tsx` and the files it imports; the agent tools are in `src/index.ts`.
 `@opencode/plugin` is pinned to the SDK version this was built against (2.4.1).
+
+### Demo mode
+
+For screenshots, `npm run demo` makes the panel show made-up groups and sessions instead of yours, and `npm run build`
+brings yours back. Nothing you do in demo mode reaches your sessions or the panel's saved state. Pick a scene with
+`DEMO_SCENE=search npm run demo`, or with **Show demo scene…** in the command palette. The scenes are in
+`src/demo/scenes.ts`; [AGENTS.md](AGENTS.md) has the details.
 
 ## License
 

@@ -1,11 +1,10 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js"
 import type { Context, IconName, PanelProps, SlotMap, UiMenuEntry } from "@opencode/plugin/gui"
 import type { Actions } from "./actions"
+import type { PanelData } from "./data"
 import { buildTree, displayPath, nameOf, shortFolder, type GroupNode, type SessionEntry } from "./groups"
 import { UNGROUPED } from "./prefs"
-import type { SessionIndex } from "./sessions"
-import type { GroupSettings } from "./settings"
-import { MAX_DEPTH, type SubagentEntry, type SubagentIndex } from "./subagents"
+import { MAX_DEPTH, type SubagentEntry } from "./subagents"
 
 const DRAG_TYPE = "application/x-session-groups"
 const MINUTE = 60_000
@@ -53,15 +52,9 @@ function openRowMenu(event: MouseEvent, row: HTMLElement | undefined) {
   trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerType: "mouse" }))
 }
 
-export function createPanelView(
-  ctx: Context,
-  index: SessionIndex,
-  subagents: SubagentIndex,
-  settings: GroupSettings,
-  actions: Actions,
-  icons: { readonly folderOpen: IconName },
-) {
+export function createPanelView(ctx: Context, data: PanelData, actions: Actions, icons: { readonly folderOpen: IconName }) {
   const ui = ctx.ui
+  const { index, subagents, settings, demo } = data
 
   /** A group's folder, open while the group is expanded; on hover it turns into the expand chevron. */
   const Toggle = (props: { open: boolean }) => (
@@ -104,6 +97,7 @@ export function createPanelView(
     subagents.ensure()
 
     const [query, setQuery] = createSignal("")
+    if (demo) createEffect(() => setQuery(demo.query()))
     const [drop, setDrop] = createSignal<string | undefined>()
     const [now, setNow] = createSignal(Date.now())
     const timer = setInterval(() => setNow(Date.now()), MINUTE)
@@ -112,7 +106,7 @@ export function createPanelView(
     const term = createMemo(() => query().trim())
     const needle = () => term().toLowerCase()
     const searching = () => needle().length > 0
-    const currentID = () => props.panel.session.id
+    const currentID = () => (demo ? demo.current() : props.panel.session.id)
 
     /**
      * The subagents from a root session down to the given one, top first, with that root session. Undefined for a root

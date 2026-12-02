@@ -1,6 +1,7 @@
 import { createMemo } from "solid-js"
 import type { SessionInfo } from "@opencode/client"
 import { createKeyed, type Context, type SessionRef } from "@opencode/plugin/gui"
+import type { PanelData } from "./data"
 import { createGroupDialog } from "./dialog"
 import {
   compareNames,
@@ -15,12 +16,9 @@ import {
   resolveFolder,
   withAncestors,
   within,
-  writeGroup,
   type SessionEntry,
 } from "./groups"
-import type { PrefsStore } from "./prefs"
-import { builtinServer, type SessionIndex } from "./sessions"
-import type { GroupSettings } from "./settings"
+import { builtinServer } from "./sessions"
 
 const NEW_GROUP = "\u0000new"
 const NO_GROUP = "\u0000none"
@@ -32,7 +30,8 @@ export const plural = (count: number, one: string, other: string) => `${count} $
 export type Actions = ReturnType<typeof createActions>
 
 /** Group and session actions shared by the panel, the session header and the commands. Call it in setup. */
-export function createActions(ctx: Context, index: SessionIndex, settings: GroupSettings, prefs: PrefsStore) {
+export function createActions(ctx: Context, data: PanelData) {
+  const { index, settings, prefs, writer } = data
   /** The panel's one pinned tab. */
   const panelKey = `${ctx.id}:main`
 
@@ -63,10 +62,8 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
     })
   }
 
-  /** Writes the group into the session's metadata, keeping every other metadata key. */
   const writeSessionGroup = async (sessionID: string, group: string | undefined) => {
-    const info = await ctx.client.session.get({ sessionID })
-    await ctx.client.session.update({ sessionID, metadata: writeGroup(info.metadata, group) })
+    await writer.setGroup(sessionID, group)
     index.patch(sessionID, { group })
   }
 
@@ -119,7 +116,7 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
     const entry = index.get(sessionID)
     if (!entry || !isUnread(entry) || entry.idle === undefined) return
     try {
-      await ctx.client.session.view({ sessionID, idle: entry.idle })
+      await writer.view(sessionID, entry.idle)
       index.patch(sessionID, { viewed: entry.idle })
     } catch (error) {
       fail("Could not mark the session as read", error)
@@ -227,6 +224,7 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
   }
 
   function open(sessionID: string) {
+    if (data.demo) return data.demo.open(sessionID)
     const server = builtinServer(ctx)
     if (!server) return fail("Could not open the session", "The app's server is not available.")
     const current = ctx.sessions.current()
@@ -251,14 +249,9 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
     const folder = folderFor(group)
     if (!folder) return fail("Could not create the session", "The plugin's server part is not available.")
     try {
-      const model = lastModel()
-      const created = await ctx.client.session.create({
-        location: { directory: folder.directory },
-        ...(model ? { model } : {}),
-        ...(group ? { metadata: writeGroup(undefined, group) } : {}),
-      })
+      const created = await writer.create({ directory: folder.directory, group, model: lastModel() })
       if (group) await remember(group)
-      open(created.id)
+      open(created)
       ctx.screen.current()?.composer.focus()
     } catch (error) {
       fail("Could not create the session", error)
@@ -294,7 +287,7 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
     const title = input?.trim()
     if (!title || title === current) return
     try {
-      await ctx.client.session.update({ sessionID, title })
+      await writer.rename(sessionID, title)
       index.patch(sessionID, { title })
     } catch (error) {
       fail("Could not rename the session", error)
@@ -312,7 +305,7 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
     })
     if (!ok) return
     try {
-      await ctx.client.session.remove({ sessionID })
+      await writer.remove(sessionID)
       closeTab(sessionID)
       index.remove(sessionID)
       setMarked(sessionID, false)
@@ -323,7 +316,7 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
 
   async function setArchived(sessionID: string, archived: boolean) {
     try {
-      await ctx.client.session.update({ sessionID, archived })
+      await writer.setArchived(sessionID, archived)
       index.patch(sessionID, { archived: archived ? Date.now() : undefined })
       // Archiving from the app closes the session's tab too.
       if (archived) closeTab(sessionID)
@@ -380,27 +373,6 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
   const synced = (session: SessionRef) =>
     session.server.data.session.get(session.id) as SessionInfo | undefined
 
-  /**
-   * Sessions that are running, or whose subagents are, as the app's sidebar decides it for root sessions: a running
-   * session and every session above it, up to its root. Reactive.
-   */
-  const workingSessions = createMemo(() => {
-    const working = new Set<string>()
-    const data = builtinServer(ctx)?.data
-    if (!data) return working
-    const busy = (id: string) =>
-      data.session.status(id) === "running" || data.session.pending.list(id).some((item) => item.type !== "synthetic")
-    const add = (id: string) => {
-      for (let current: string | undefined = id; current && !working.has(current); ) {
-        working.add(current)
-        current = (data.session.get(current) as SessionInfo | undefined)?.parentID
-      }
-    }
-    for (const info of data.session.list()) if (busy(info.id)) add(info.id)
-    for (const id of data.session.active()) add(id)
-    return working
-  })
-
   return {
     panelKey,
     knownGroups,
@@ -414,7 +386,7 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
             (entry) =>
               (prefs.value.showArchived || !entry.archived) &&
               (isUnread(entry) || isMarkedUnread(entry.id)) &&
-              !workingSessions().has(entry.id),
+              !data.working().has(entry.id),
           ).length,
     ),
     home: () => settings.home(),
@@ -440,9 +412,9 @@ export function createActions(ctx: Context, index: SessionIndex, settings: Group
     /** Finished since last viewed, or marked unread here. Reactive. */
     unread: (entry: SessionEntry) => isUnread(entry) || isMarkedUnread(entry.id),
     /** The session, root or subagent, or one of its subagents is working. Reactive. */
-    working: (sessionID: string) => workingSessions().has(sessionID),
+    working: (sessionID: string) => data.working().has(sessionID),
     /** At least one session is working. Reactive. */
-    anyWorking: () => workingSessions().size > 0,
+    anyWorking: () => data.working().size > 0,
     markUnread: (sessionID: string) => setMarked(sessionID, true),
     markRead,
 

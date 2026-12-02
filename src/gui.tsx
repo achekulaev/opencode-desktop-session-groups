@@ -1,11 +1,10 @@
 import { Show } from "solid-js"
 import { Command, Panel, Plugin, Slot, Store, Style, type PanelTab } from "@opencode/plugin/gui"
 import { createActions } from "./actions"
+import { createLiveData } from "./data"
+import { createDemoData } from "./demo"
 import { createHeaderGroup, createPanelView, Spinner } from "./panel"
 import { initialPrefs, LEGACY_PREFS_KEY, migratePrefs, PrefsSchema } from "./prefs"
-import { createSessionIndex } from "./sessions"
-import { createGroupSettings } from "./settings"
-import { createSubagentIndex } from "./subagents"
 import folderOpen from "./icons/folder-open.svg?raw"
 import css from "./styles.css?inline"
 
@@ -20,11 +19,11 @@ export default Plugin.define({
     ctx.add(Style, css)
     migratePrefs(ctx.stores.prefs)
 
-    const index = createSessionIndex(ctx)
-    const subagents = createSubagentIndex(ctx, index)
-    const settings = createGroupSettings(ctx, ctx.stores.prefs)
-    const actions = createActions(ctx, index, settings, ctx.stores.prefs)
-    const SessionsView = createPanelView(ctx, index, subagents, settings, actions, ctx.icons)
+    // `npm run demo` builds the panel with made-up sessions for screenshots; every other build leaves demo mode out.
+    const data = __DEMO__ ? createDemoData(ctx) : createLiveData(ctx, ctx.stores.prefs)
+    const { index, subagents, settings } = data
+    const actions = createActions(ctx, data)
+    const SessionsView = createPanelView(ctx, data, actions, ctx.icons)
     const HeaderGroup = createHeaderGroup(ctx, actions)
 
     // Pinned, so the panel is in every session's side region and stays there as you jump between sessions.
