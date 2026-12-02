@@ -82,6 +82,13 @@ export const displayPath = (path: string) => path.split("/").join(" / ")
 export const shortFolder = (directory: string, home: string | undefined) =>
   home && (directory === home || directory.startsWith(`${home}/`)) ? `~${directory.slice(home.length)}` : directory
 
+/** An error's message. The server's API and RPC calls reject with plain `{ message }` objects, not `Error`s. */
+export function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message
+  const text = error && typeof error === "object" ? (error as { message?: unknown }).message : undefined
+  return typeof text === "string" ? text : String(error)
+}
+
 /** Expands a leading `~` to the user's home folder. */
 export const expandHome = (directory: string, home: string) =>
   directory === "~" ? home : directory.startsWith("~/") ? `${home}${directory.slice(1)}` : directory

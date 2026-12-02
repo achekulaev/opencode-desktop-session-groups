@@ -2,7 +2,7 @@ import { createSignal, onCleanup } from "solid-js"
 import { createStore, produce, reconcile } from "solid-js/store"
 import type { SessionInfo } from "@opencode/client"
 import { createKeyed, type Context, type ServerRef } from "@opencode/plugin/gui"
-import { activityTime, readGroup, type SessionEntry } from "./groups"
+import { activityTime, errorMessage, readGroup, type SessionEntry } from "./groups"
 
 const PAGE_SIZE = 200
 const READY_TIMEOUT_MS = 15_000
@@ -36,8 +36,6 @@ function toEntry(info: SessionInfo): SessionEntry {
     group: readGroup(info.metadata),
   }
 }
-
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /** The later of two optional times. */
 export const latest = (a: number | undefined, b: number | undefined) =>
@@ -81,7 +79,7 @@ export function createSessionIndex(ctx: Context) {
       setState({ status: "ready", refreshing: false, error: undefined })
     } catch (error) {
       if (run !== generation || signal.aborted) return
-      setState(state.status === "ready" ? { refreshing: false } : { status: "error", refreshing: false, error: message(error) })
+      setState(state.status === "ready" ? { refreshing: false } : { status: "error", refreshing: false, error: errorMessage(error) })
     }
     settle()
   }

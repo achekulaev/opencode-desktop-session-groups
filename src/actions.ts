@@ -7,6 +7,7 @@ import {
   compareNames,
   contextChain,
   displayPath,
+  errorMessage,
   isUnread,
   nameOf,
   normalizePath,
@@ -22,8 +23,6 @@ import { builtinServer } from "./sessions"
 
 const NEW_GROUP = "\u0000new"
 const NO_GROUP = "\u0000none"
-
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 export const plural = (count: number, one: string, other: string) => `${count} ${count === 1 ? one : other}`
 
@@ -44,7 +43,7 @@ export function createActions(ctx: Context, data: PanelData) {
   const inGroup = (path: string) => index.entries().filter((entry) => entry.group && within(entry.group, path))
 
   const fail = (title: string, error: unknown) =>
-    void ctx.toast.show({ variant: "error", title, description: message(error) })
+    void ctx.toast.show({ variant: "error", title, description: errorMessage(error) })
 
   const ready = () => Promise.all([index.ensure(), settings.ensure()])
 

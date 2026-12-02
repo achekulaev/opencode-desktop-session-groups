@@ -1,6 +1,6 @@
 import { Show, createSignal, onCleanup } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
-import { displayPath, joinPath, MAX_CONTEXT_LENGTH, nameOf, normalizePath, shortFolder } from "./groups"
+import { displayPath, errorMessage, joinPath, MAX_CONTEXT_LENGTH, nameOf, normalizePath, shortFolder } from "./groups"
 
 export interface GroupDialogOptions {
   readonly title: string
@@ -81,7 +81,7 @@ export function createGroupDialog(
         await props.options.save({ path, directory: directory().trim() || undefined, context: text().trim() || undefined })
         props.dialog.close()
       } catch (failure) {
-        const text = failure instanceof Error ? failure.message : String(failure)
+        const text = errorMessage(failure)
         if (text) setError(text)
       } finally {
         setBusy(false)
@@ -93,7 +93,7 @@ export function createGroupDialog(
         const [picked] = (await ctx.desktop?.pick({ directory: true, title: "Default folder" })) ?? []
         if (picked) setDirectory(shortFolder(picked, home))
       } catch (failure) {
-        setError(failure instanceof Error ? failure.message : String(failure))
+        setError(errorMessage(failure))
       }
     }
 

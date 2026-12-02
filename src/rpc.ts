@@ -1,5 +1,6 @@
 import type { OpenCodeClient } from "@opencode/client"
 import { Rpc } from "@opencode/plugin/rpc"
+import { errorMessage } from "./groups"
 
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({
   type: "object",
@@ -64,16 +65,44 @@ export interface GroupList {
   readonly home: string
 }
 
+/** How long to wait before each new try while the server part isn't running. */
+const RETRY_DELAYS_MS = [100, 250, 500, 1000, 2000]
+
+const unavailable = (error: unknown) =>
+  !!error && typeof error === "object" && (error as { type?: unknown }).type === "rpc.unavailable"
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Runs the call again while the server part isn't running. The server stops a folder's services, plugins included,
+ * after a while without use, and answers the call that starts them again before the plugin has loaded. Every method
+ * here can safely run twice. Rejects with an `Error`, so callers can show its message.
+ */
+async function retrying<T>(call: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await call()
+    } catch (error) {
+      const delay = RETRY_DELAYS_MS[attempt]
+      if (unavailable(error) && delay !== undefined) {
+        await wait(delay)
+        continue
+      }
+      throw new Error(unavailable(error) ? "The plugin's server part is not running. Try again in a moment." : errorMessage(error))
+    }
+  }
+}
+
 /** Typed calls to the server part's RPC. JSON Schema leaves the RPC's own types unknown. */
 export function groupsApi(client: OpenCodeClient) {
   const rpc = client.rpc(SessionGroups)
   return {
-    list: async () => (await rpc.list({})) as GroupList,
-    save: async (path: string, directory: string | null, context: string | null) =>
-      (await rpc.save({ path, directory, context })) as GroupDefinition,
-    rename: async (from: string, to: string) => void (await rpc.rename({ from, to })),
-    remove: async (path: string) => void (await rpc.remove({ path })),
-    import: async (paths: readonly string[]) => void (await rpc.import({ paths: [...paths] })),
+    list: () => retrying(async () => (await rpc.list({})) as GroupList),
+    save: (path: string, directory: string | null, context: string | null) =>
+      retrying(async () => (await rpc.save({ path, directory, context })) as GroupDefinition),
+    rename: (from: string, to: string) => retrying(async () => void (await rpc.rename({ from, to }))),
+    remove: (path: string) => retrying(async () => void (await rpc.remove({ path }))),
+    import: (paths: readonly string[]) => retrying(async () => void (await rpc.import({ paths: [...paths] }))),
     onChanged: (handler: () => void) => rpc.events.on("changed", () => handler()),
   }
 }
