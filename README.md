@@ -21,10 +21,12 @@ and keep finished work out of the sidebar without losing it.
 - **Groups and subgroups.** Make as many as you like, nest them with `/`, and collapse the ones you're not working
   on. Drag a session onto a group to move it.
 - **Status at a glance.** A spinner marks running sessions, and a dot marks sessions that finished since you last
-  opened them, as in OpenCode's sidebar. A collapsed group sums up what's inside it: its count turns the unread
-  colour, and a spinner takes the count's place while something in it is running.
-- **What needs you comes first.** Inside each group, unread sessions are listed first, then running ones, then the
-  rest, each newest first. The time on each row is when the session last did something: a run started or finished.
+  opened them, as in OpenCode's sidebar. A session waiting for your answer to a question shows a question mark
+  instead, with its title bold like an unread one. A collapsed group sums up what's inside it: its count turns the
+  unread colour, and a question mark or spinner takes the count's place while something in it waits or runs.
+- **What needs you comes first.** Inside each group, sessions waiting for your answer and unread ones are listed
+  first, then running ones, then the rest, each newest first. The time on each row is when the session last did
+  something: a run started or finished.
 - **Subagents on demand.** A session that started subagents gets a chevron on hover. Click it to list them under the
   session, as running or idle. They stay hidden until you do, and the subagent you're reading always shows.
 - **A folder for each group.** Give a group a default folder, and its new sessions start there.
@@ -77,7 +79,8 @@ Each session's group is saved on the session itself, so removing and reinstallin
 ## Use
 
 - **Open the panel:** open the side panel of any session, or run **Show Sessions panel** from the command palette.
-  The **Sessions** tab shows a dot when any session is unread, and a spinner while at least one session is running.
+  The **Sessions** tab shows a dot when any session is unread or waiting for your answer, and a spinner while at
+  least one session is running.
 - **Create a group:** use the group button at the top of the panel. Type `Work/Client` to make a subgroup. You can
   give the group a default folder. A group without one uses its parent group's, and then your home folder.
 - **Give a group context:** write it in the **Context** field of the New group or Edit group dialog. The model gets it
@@ -113,19 +116,21 @@ Each session's group is saved on the session itself, so removing and reinstallin
 
 | Row | Shows |
 | --- | --- |
-| Session | A spinner while it or one of its subagents runs, else a dot when it's unread (red when its last run failed). On hover, a chevron in its place if it started subagents. Its title, bold while unread. When it last did something: `now`, `5m`, `3h`, `2d`, then a date. |
-| Subagent | One step in from the session that started it. A spinner while it or one of its own subagents runs, else a faint dot, and a chevron on hover if it started subagents. Its title and when it last did something. |
+| Session | A question mark while it or one of its subagents waits for your answer to a question, else a spinner while one of them runs, else a dot when it's unread (red when its last run failed). On hover, a chevron in its place if it started subagents. Its title, bold while unread or waiting for your answer. When it last did something: `now`, `5m`, `3h`, `2d`, then a date. |
+| Subagent | One step in from the session that started it. A question mark while it or one of its own subagents waits for your answer, else a spinner while one of them runs, else a faint dot, and a chevron on hover if it started subagents. Its title and when it last did something. |
 | Group | An open or closed folder, which turns into a chevron on hover. Its name, and how many sessions it and its subgroups hold. |
 
 A group's count changes in two cases:
 
 - **Something is running:** a spinner takes the count's place. It shows for the group's own sessions while the group
   is open, and for any session inside it, subgroups included, while it's collapsed. Hover the group to see its count.
+- **Something waits for your answer:** a question mark takes the count's place, in the same way and before the
+  spinner.
 - **Something is unread while it's collapsed:** the count turns the unread colour. Open the group, and its sessions
-  show their own dots.
+  show their own dots. A session waiting for your answer counts as unread here too.
 
-Inside a group, sessions are listed unread first, then running, then the rest, each newest first. Groups are sorted
-by name.
+Inside a group, sessions are listed waiting for your answer and unread first, then running, then the rest, each
+newest first. Groups are sorted by name.
 
 ## Commands
 

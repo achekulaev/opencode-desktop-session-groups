@@ -222,6 +222,13 @@
   height: 14px;
 }
 
+/* The app's help icon, in the colour the app marks sessions that need you with. */
+.sf-asking {
+  display: inline-flex;
+  flex: none;
+  color: var(--v2-state-fg-warning, #e5a000);
+}
+
 .sf-label {
   flex: 1;
   min-width: 0;
@@ -241,8 +248,8 @@
   font-weight: var(--font-weight-medium, 530);
 }
 
-/* The end of a group's row: its count, or a spinner while something in it is working. On hover the count comes
-   back, as the folder turns into the chevron. */
+/* The end of a group's row: its count, or a question mark or spinner while something in it waits for an answer or
+   works. On hover the count comes back, as the folder turns into the chevron. */
 .sf-end {
   display: inline-flex;
   flex: none;
@@ -252,9 +259,9 @@
   margin-left: auto;
 }
 
-.sf-end[data-working] .sf-count,
-.sf-group:is(:hover, :has(:focus-visible)) .sf-end .sf-working,
-.sf-group:has(.sf-actions [aria-expanded="true"]) .sf-end .sf-working {
+.sf-end[data-status] .sf-count,
+.sf-group:is(:hover, :has(:focus-visible)) .sf-end :is(.sf-working, .sf-asking),
+.sf-group:has(.sf-actions [aria-expanded="true"]) .sf-end :is(.sf-working, .sf-asking) {
   display: none;
 }
 
@@ -294,14 +301,15 @@
   pointer-events: auto;
 }
 
-.sf-row:has(.sf-actions):is(:hover, :has(:focus-visible)) .sf-trailing:not([data-working]),
-.sf-row:has(.sf-actions [aria-expanded="true"]) .sf-trailing:not([data-working]) {
+.sf-row:has(.sf-actions):is(:hover, :has(:focus-visible)) .sf-trailing:not([data-status]),
+.sf-row:has(.sf-actions [aria-expanded="true"]) .sf-trailing:not([data-status]) {
   visibility: hidden;
 }
 
-/* A group showing a spinner makes room for its menu instead, so its count stays in view just left of it. */
-.sf-group:has(.sf-end[data-working]):is(:hover, :has(:focus-visible)) .sf-actions,
-.sf-group:has(.sf-end[data-working]) .sf-actions:has([aria-expanded="true"]) {
+/* A group showing a question mark or spinner makes room for its menu instead, so its count stays in view just left
+   of it. */
+.sf-group:has(.sf-end[data-status]):is(:hover, :has(:focus-visible)) .sf-actions,
+.sf-group:has(.sf-end[data-status]) .sf-actions:has([aria-expanded="true"]) {
   position: static;
   margin-right: 2px;
   transform: none;

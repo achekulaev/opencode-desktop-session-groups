@@ -53,11 +53,22 @@ const world: DemoWorld = {
     { title: "Add tests for the cart screen", group: "Acme Store/Mobile app", ago: "3w", archived: true },
 
     { title: "Weekly dependency updates", group: "Acme Store", ago: "8m" },
+    { title: "Pick a feature flag service", group: "Acme Store", ago: "4m", state: "asking" },
     { title: "Move CI to GitHub Actions", group: "Acme Store", ago: "35m", state: "failed" },
     { title: "Write release notes for 2.3", group: "Acme Store", ago: "3d" },
     { title: "Plan the Q3 roadmap", group: "Acme Store", ago: "5w", archived: true },
 
     { title: "Triage new issues", group: "Open source", ago: "1h", state: "unread" },
+    {
+      title: "Release quickparse 1.0",
+      group: "Open source",
+      ago: "2m",
+      state: "running",
+      subagents: [
+        { title: "Draft the changelog", ago: "6m" },
+        { title: "Check for breaking changes", ago: "now", asking: true },
+      ],
+    },
     { title: "Review PR: parser test coverage", group: "Open source", ago: "4h" },
     {
       title: "Docs: plugin API examples",
@@ -79,7 +90,7 @@ export const scenes: readonly Scene[] = [
   {
     id: "overview",
     title: "Overview",
-    description: "Groups and subgroups, running and unread sessions, subagents: the README's screenshot",
+    description: "Groups and subgroups, running, unread and waiting sessions, subagents: the README's screenshot",
     world,
     current: "Weekly dependency updates",
     collapsed: ["Acme Store/Mobile app", "Open source", "Research"],
@@ -95,6 +106,16 @@ export const scenes: readonly Scene[] = [
     collapsed: ["Open source", "Research"],
     ungroupedCollapsed: true,
     expanded: ["Fix rounding in invoice totals", "Run the checkout tests"],
+  },
+  {
+    id: "questions",
+    title: "Questions",
+    description: "Sessions waiting for your answer, one of them for a subagent's, and a collapsed group holding one",
+    world,
+    current: "Review PR: parser test coverage",
+    collapsed: ["Acme Store", "Research"],
+    ungroupedCollapsed: true,
+    expanded: ["Release quickparse 1.0"],
   },
   {
     id: "search",

@@ -26,6 +26,7 @@ export function createDemoData(ctx: Context): PanelData {
   const [groups, setGroups] = createStore<{ list: GroupDefinition[]; home: string }>({ list: [], home: "" })
   const [prefsValue, setPrefsValue] = createSignal<Prefs>(initialPrefs)
   const [working, setWorking] = createSignal<ReadonlySet<string>>(new Set())
+  const [asking, setAsking] = createSignal<ReadonlySet<string>>(new Set())
   const [current, setCurrent] = createSignal("")
   // Picking a scene again types its query again, also when it's the same text.
   const [query, setQuery] = createSignal("", { equals: false })
@@ -45,6 +46,7 @@ export function createDemoData(ctx: Context): PanelData {
     const roots: Record<string, SessionEntry> = {}
     const children: Record<string, SubagentEntry> = {}
     const running = new Set<string>()
+    const waiting = new Set<string>()
     let count = 0
     const idFor = (title: string) => {
       const id = `demo_${++count}`
@@ -65,8 +67,10 @@ export function createDemoData(ctx: Context): PanelData {
           created: count,
           updated: now - agoMs(subagent.ago),
         }
-        // As in the app, a running subagent shows a spinner on every session above it.
-        if (subagent.running) [...line, id].forEach((item) => running.add(item))
+        // As in the app, a running subagent shows a spinner on every session above it. One waiting for an answer is
+        // running too, and shows a question mark above it instead.
+        if (subagent.running || subagent.asking) [...line, id].forEach((item) => running.add(item))
+        if (subagent.asking) [...line, id].forEach((item) => waiting.add(item))
         addSubagents([...line, id], subagent.subagents ?? [], directory)
       }
     }
@@ -79,7 +83,8 @@ export function createDemoData(ctx: Context): PanelData {
         ? expandHome(session.directory, home)
         : resolveFolder(defaults, session.group, home).directory
       // Unread: it went idle after you last viewed it. A running session was read before its run started.
-      const idle = state === "running" ? updated - HOUR : updated
+      const busy = state === "running" || state === "asking"
+      const idle = busy ? updated - HOUR : updated
       roots[id] = {
         id,
         title: session.title,
@@ -91,7 +96,8 @@ export function createDemoData(ctx: Context): PanelData {
         archived: session.archived ? updated : undefined,
         group: session.group,
       }
-      if (state === "running") running.add(id)
+      if (busy) running.add(id)
+      if (state === "asking") waiting.add(id)
       addSubagents([id], session.subagents ?? [], directory)
     }
 
@@ -110,6 +116,7 @@ export function createDemoData(ctx: Context): PanelData {
         showArchived: scene.showArchived ?? false,
       })
       setWorking(running)
+      setAsking(waiting)
       setCurrent(ids.get(scene.current) ?? "")
       setQuery(scene.query ?? "")
     })
@@ -264,5 +271,5 @@ export function createDemoData(ctx: Context): PanelData {
 
   apply(scenes.find((scene) => scene.id === __DEMO_SCENE__) ?? scenes[0]!)
 
-  return { index, subagents, settings, prefs, writer, working, demo }
+  return { index, subagents, settings, prefs, writer, working, asking, demo }
 }

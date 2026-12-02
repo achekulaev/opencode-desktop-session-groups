@@ -376,7 +376,10 @@ export function createActions(ctx: Context, data: PanelData) {
     panelKey,
     knownGroups,
     folderFor,
-    /** Sessions the panel shows as unread: not working, and not archived unless archived ones are shown. Reactive. */
+    /**
+     * Sessions the panel shows as unread: waiting for an answer, or unread and not working. Archived ones only while
+     * archived ones are shown. Reactive.
+     */
     unreadCount: createMemo(
       () =>
         index
@@ -384,8 +387,8 @@ export function createActions(ctx: Context, data: PanelData) {
           .filter(
             (entry) =>
               (prefs.value.showArchived || !entry.archived) &&
-              (isUnread(entry) || isMarkedUnread(entry.id)) &&
-              !data.working().has(entry.id),
+              (data.asking().has(entry.id) ||
+                ((isUnread(entry) || isMarkedUnread(entry.id)) && !data.working().has(entry.id))),
           ).length,
     ),
     home: () => settings.home(),
@@ -412,8 +415,10 @@ export function createActions(ctx: Context, data: PanelData) {
     unread: (entry: SessionEntry) => isUnread(entry) || isMarkedUnread(entry.id),
     /** The session, root or subagent, or one of its subagents is working. Reactive. */
     working: (sessionID: string) => data.working().has(sessionID),
-    /** At least one session is working. Reactive. */
-    anyWorking: () => data.working().size > 0,
+    /** At least one session is working, other than waiting for an answer. Reactive. */
+    anyWorking: () => [...data.working()].some((id) => !data.asking().has(id)),
+    /** The session, root or subagent, or one of its subagents waits for an answer to a question. Reactive. */
+    asking: (sessionID: string) => data.asking().has(sessionID),
     markUnread: (sessionID: string) => setMarked(sessionID, true),
     markRead,
 

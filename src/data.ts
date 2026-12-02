@@ -1,6 +1,6 @@
-import { createMemo } from "solid-js"
+import { createEffect, createMemo, untrack } from "solid-js"
 import type { SessionInfo } from "@opencode/client"
-import type { Context } from "@opencode/plugin/gui"
+import type { Context, ServerRef } from "@opencode/plugin/gui"
 import { writeGroup, type SessionEntry } from "./groups"
 import type { PrefsStore } from "./prefs"
 import { builtinServer, createSessionIndex, type SessionIndex } from "./sessions"
@@ -40,6 +40,8 @@ export interface PanelData {
   readonly writer: SessionWriter
   /** Sessions that are running, or whose subagents are. Reactive. */
   readonly working: () => ReadonlySet<string>
+  /** Sessions waiting for the user to answer a question, or whose subagents are. Reactive. */
+  readonly asking: () => ReadonlySet<string>
   readonly demo?: DemoHooks
 }
 
@@ -52,6 +54,7 @@ export function createLiveData(ctx: Context, prefs: PrefsStore): PanelData {
     settings: createGroupSettings(ctx, prefs),
     prefs,
     working: createWorkingSessions(ctx),
+    asking: createAskingSessions(ctx, index),
     writer: {
       async setGroup(sessionID, group) {
         const info = await ctx.client.session.get({ sessionID })
@@ -81,25 +84,55 @@ export function createLiveData(ctx: Context, prefs: PrefsStore): PanelData {
   }
 }
 
+/** The sessions, and every session above each of them up to its root. */
+function withParents(data: ServerRef["data"], ids: Iterable<string>) {
+  const found = new Set<string>()
+  for (const id of ids)
+    for (let current: string | undefined = id; current && !found.has(current); ) {
+      found.add(current)
+      current = (data.session.get(current) as SessionInfo | undefined)?.parentID
+    }
+  return found
+}
+
 /**
  * Sessions that are running, or whose subagents are, as the app's sidebar decides it for root sessions: a running
  * session and every session above it, up to its root. Reactive.
  */
 function createWorkingSessions(ctx: Context) {
   return createMemo(() => {
-    const working = new Set<string>()
     const data = builtinServer(ctx)?.data
-    if (!data) return working
+    if (!data) return new Set<string>()
     const busy = (id: string) =>
       data.session.status(id) === "running" || data.session.pending.list(id).some((item) => item.type !== "synthetic")
-    const add = (id: string) => {
-      for (let current: string | undefined = id; current && !working.has(current); ) {
-        working.add(current)
-        current = (data.session.get(current) as SessionInfo | undefined)?.parentID
-      }
-    }
-    for (const info of data.session.list()) if (busy(info.id)) add(info.id)
-    for (const id of data.session.active()) add(id)
-    return working
+    const running = data.session.list().flatMap((info) => (busy(info.id) ? [info.id] : []))
+    return withParents(data, [...running, ...data.session.active()])
+  })
+}
+
+/** The forms that ask the user something, as the app's sidebar counts them. */
+const QUESTION_KINDS = new Set(["question", "mcp-elicitation", "websearch.provider"])
+
+/**
+ * Sessions with a question waiting for the user's answer, and every session above them, up to their root. Reactive.
+ */
+function createAskingSessions(ctx: Context, index: SessionIndex) {
+  // The app reads the questions of open tabs only, and hears of new ones as they're asked. A running session may have
+  // asked before this window connected, so the panel reads its questions too, and a reconnect reads them again.
+  createEffect(() => {
+    const server = builtinServer(ctx)
+    if (!server?.connected || index.state.status === "idle") return
+    const { form } = server.data.session
+    const ids = new Set([...server.data.session.active(), ...form.sessions()])
+    untrack(() => ids.forEach((id) => void form.sync(id).catch(() => {})))
+  })
+  return createMemo(() => {
+    const data = builtinServer(ctx)?.data
+    if (!data) return new Set<string>()
+    const { form } = data.session
+    return withParents(
+      data,
+      form.sessions().filter((id) => form.list(id)?.some((item) => QUESTION_KINDS.has(String(item.metadata?.kind)))),
+    )
   })
 }

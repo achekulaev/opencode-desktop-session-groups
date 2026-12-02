@@ -44,6 +44,13 @@ export const Spinner = (props: { size?: number }) => (
   />
 )
 
+/** In the spinner's place while a session waits for the user to answer its question. */
+export const Asking = (props: { ui: Context["ui"] }) => (
+  <span class="sf-asking" role="img" aria-label="Waiting for your answer">
+    <props.ui.Icon name="help" size="small" />
+  </span>
+)
+
 /** Opens the row's ⋯ menu on right-click, as pressing the ⋯ button does. */
 function openRowMenu(event: MouseEvent, row: HTMLElement | undefined) {
   const trigger = row?.querySelector<HTMLElement>(".sf-actions [aria-haspopup]")
@@ -166,8 +173,12 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
         requestAnimationFrame(() => row()?.scrollIntoView({ block: "nearest" }))
       })
 
-    /** Unread sessions first, then running ones, then the rest. A running session counts as running, as its row shows. */
-    const rank = (entry: SessionEntry) => (actions.working(entry.id) ? 1 : actions.unread(entry) ? 0 : 2)
+    /**
+     * Sessions waiting for an answer and unread ones first, then running ones, then the rest. Each counts as its row
+     * shows it: a running session that's also unread counts as running.
+     */
+    const rank = (entry: SessionEntry) =>
+      actions.asking(entry.id) ? 0 : actions.working(entry.id) ? 1 : actions.unread(entry) ? 0 : 2
 
     const tree = createMemo(() => {
       const q = needle()
@@ -188,13 +199,17 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
 
     const expanded = (key: string) => searching() || !actions.isCollapsed(key)
 
-    /** Unread as its row shows it: a working session shows its spinner instead of the dot. */
-    const shownUnread = (entry: SessionEntry) => actions.unread(entry) && !actions.working(entry.id)
+    /** Unread as its row shows it: a working session shows its spinner instead, and one waiting for an answer counts. */
+    const shownUnread = (entry: SessionEntry) =>
+      actions.asking(entry.id) || (actions.unread(entry) && !actions.working(entry.id))
     /** Some session in the group, or in any subgroup under it, is unread. */
     const anyUnread = (node: GroupNode): boolean => node.sessions.some(shownUnread) || node.groups.some(anyUnread)
     const ownWorking = (node: GroupNode) => node.sessions.some((entry) => actions.working(entry.id))
     /** Some session in the group, or in any subgroup under it, is working. */
     const anyWorking = (node: GroupNode): boolean => ownWorking(node) || node.groups.some(anyWorking)
+    const ownAsking = (node: GroupNode) => node.sessions.some((entry) => actions.asking(entry.id))
+    /** Some session in the group, or in any subgroup under it, waits for an answer. */
+    const anyAsking = (node: GroupNode): boolean => ownAsking(node) || node.groups.some(anyAsking)
 
     /** A group's tooltip: its path, and where its new sessions start. */
     const groupHint = (path: string) => {
@@ -235,6 +250,11 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
       const id = () => rowProps.entry.id
       const unread = () => actions.unread(rowProps.entry)
       const working = () => actions.working(id())
+      const asking = () => actions.asking(id())
+      const hint = () =>
+        [rowProps.entry.title, rowProps.entry.directory, rowProps.entry.archived && "Archived", asking() && "Waiting for your answer"]
+          .filter(Boolean)
+          .join("\n")
       const items = (): UiMenuEntry[] => [
         unread()
           ? { label: "Mark as read", icon: "outline-eye", onSelect: () => void actions.markRead(id()) }
@@ -267,8 +287,8 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
             style={{ "--sf-depth": String(rowProps.depth) }}
             data-active={flag(id() === currentID())}
             data-archived={flag(!!rowProps.entry.archived)}
-            data-unread={flag(unread() && !working())}
-            data-working={flag(working())}
+            data-unread={flag(shownUnread(rowProps.entry))}
+            data-working={flag(working() && !asking())}
             onContextMenu={(event) => openRowMenu(event, row)}
             onPointerEnter={() => void subagents.probe(id())}
             onFocusIn={() => void subagents.probe(id())}
@@ -276,7 +296,7 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
             <button
               type="button"
               class="sf-main"
-              title={`${rowProps.entry.title}\n${rowProps.entry.directory}${rowProps.entry.archived ? "\nArchived" : ""}`}
+              title={hint()}
               draggable={true}
               onDragStart={(event) => {
                 event.dataTransfer?.setData(DRAG_TYPE, id())
@@ -285,10 +305,10 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
               onDragEnd={() => setDrop(undefined)}
               onClick={() => actions.open(id())}
             >
-              {/* Under the group's folder icon: a spinner while working, else a dot, orange when unread. */}
+              {/* Under the group's folder icon: a question mark while waiting for an answer, a spinner while working,
+                  else a dot, orange when unread. */}
               <span class="sf-status">
-                <Show
-                  when={working()}
+                <Switch
                   fallback={
                     <Show when={unread()} fallback={<span class="sf-idle" aria-hidden="true" />}>
                       <span
@@ -300,8 +320,13 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
                     </Show>
                   }
                 >
-                  <Spinner />
-                </Show>
+                  <Match when={asking()}>
+                    <Asking ui={ui} />
+                  </Match>
+                  <Match when={working()}>
+                    <Spinner />
+                  </Match>
+                </Switch>
               </span>
               <span class="sf-label" data-text={rowProps.entry.title}>{rowProps.entry.title}</span>
               <Show when={searching()}>
@@ -323,6 +348,7 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
     function SubagentRow(rowProps: { entry: SubagentEntry; depth: number }) {
       const id = () => rowProps.entry.id
       const working = () => actions.working(id())
+      const asking = () => actions.asking(id())
       let row: HTMLDivElement | undefined
       revealRow(id, () => row)
       return (
@@ -332,21 +358,27 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
             class="sf-row sf-session"
             style={{ "--sf-depth": String(rowProps.depth) }}
             data-active={flag(id() === currentID())}
-            data-working={flag(working())}
+            data-working={flag(working() && !asking())}
             onPointerEnter={() => void subagents.probe(id())}
             onFocusIn={() => void subagents.probe(id())}
           >
             <button
               type="button"
               class="sf-main"
-              title={`${rowProps.entry.title}\n${rowProps.entry.directory}`}
+              title={`${rowProps.entry.title}\n${rowProps.entry.directory}${asking() ? "\nWaiting for your answer" : ""}`}
               onClick={() => actions.open(id())}
             >
-              {/* A spinner while it or one of its own subagents is working, else a faint dot. */}
+              {/* A question mark while it or one of its own subagents waits for an answer, a spinner while one works,
+                  else a faint dot. */}
               <span class="sf-status">
-                <Show when={working()} fallback={<span class="sf-idle" aria-hidden="true" />}>
-                  <Spinner />
-                </Show>
+                <Switch fallback={<span class="sf-idle" aria-hidden="true" />}>
+                  <Match when={asking()}>
+                    <Asking ui={ui} />
+                  </Match>
+                  <Match when={working()}>
+                    <Spinner />
+                  </Match>
+                </Switch>
               </span>
               <span class="sf-label" data-text={rowProps.entry.title}>{rowProps.entry.title}</span>
               <span class="sf-meta sf-trailing">{age(rowProps.entry.updated, now(), ctx.locale.locale())}</span>
@@ -376,8 +408,10 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
     function GroupRow(rowProps: { node: GroupNode; depth: number }) {
       const path = () => rowProps.node.path
       const open = () => expanded(path())
-      // Expanded, the subgroups show their own spinners; collapsed, the group shows theirs too.
+      // Expanded, the subgroups show their own spinners; collapsed, the group shows theirs too. The same goes for
+      // question marks, which take the spinner's place.
       const working = createMemo(() => (open() ? ownWorking(rowProps.node) : anyWorking(rowProps.node)))
+      const asking = createMemo(() => (open() ? ownAsking(rowProps.node) : anyAsking(rowProps.node)))
       // A collapsed group hides its rows, so its count shows when anything inside is unread.
       const hiddenUnread = createMemo(() => !open() && anyUnread(rowProps.node))
       const items = (): UiMenuEntry[] => [
@@ -396,7 +430,7 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
             class="sf-row sf-group"
             style={{ "--sf-depth": String(rowProps.depth) }}
             data-drop={flag(drop() === path())}
-            data-working={flag(!open() && working())}
+            data-working={flag(!open() && working() && !asking())}
             {...dropZone(path())}
             onContextMenu={(event) => openRowMenu(event, row)}
           >
@@ -408,12 +442,18 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
             >
               <Toggle open={open()} />
               <span class="sf-label" data-text={rowProps.node.name}>{rowProps.node.name}</span>
-              {/* The count, or a spinner while something in the group is working; on hover the count comes back. */}
+              {/* The count, or a question mark while something in the group waits for an answer, or a spinner while
+                  something works; on hover the count comes back. */}
               <Show when={rowProps.node.count > 0}>
-                <span class="sf-end sf-trailing" data-working={flag(working())}>
-                  <Show when={working()}>
-                    <Spinner />
-                  </Show>
+                <span class="sf-end sf-trailing" data-status={asking() ? "asking" : working() ? "working" : undefined}>
+                  <Switch>
+                    <Match when={asking()}>
+                      <Asking ui={ui} />
+                    </Match>
+                    <Match when={working()}>
+                      <Spinner />
+                    </Match>
+                  </Switch>
                   <span class="sf-count" data-unread={flag(hiddenUnread())}>
                     {rowProps.node.count}
                   </span>
@@ -437,6 +477,7 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
     function Ungrouped(sectionProps: { sessions: readonly SessionEntry[] }) {
       const open = () => expanded(UNGROUPED)
       const working = createMemo(() => sectionProps.sessions.some((entry) => actions.working(entry.id)))
+      const asking = createMemo(() => sectionProps.sessions.some((entry) => actions.asking(entry.id)))
       const items = (): UiMenuEntry[] => [
         { label: "New session", icon: "new-session", onSelect: () => void actions.newSession(undefined) },
       ]
@@ -447,7 +488,7 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
             ref={row}
             class="sf-row sf-group"
             data-drop={flag(drop() === UNGROUPED)}
-            data-working={flag(!open() && working())}
+            data-working={flag(!open() && working() && !asking())}
             {...dropZone(undefined)}
             onContextMenu={(event) => openRowMenu(event, row)}
           >
@@ -460,10 +501,15 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
               <Toggle open={open()} />
               <span class="sf-label sf-section-title" data-text="Ungrouped">Ungrouped</span>
               <Show when={sectionProps.sessions.length > 0}>
-                <span class="sf-end sf-trailing" data-working={flag(working())}>
-                  <Show when={working()}>
-                    <Spinner />
-                  </Show>
+                <span class="sf-end sf-trailing" data-status={asking() ? "asking" : working() ? "working" : undefined}>
+                  <Switch>
+                    <Match when={asking()}>
+                      <Asking ui={ui} />
+                    </Match>
+                    <Match when={working()}>
+                      <Spinner />
+                    </Match>
+                  </Switch>
                   <span class="sf-count" data-unread={flag(!open() && sectionProps.sessions.some(shownUnread))}>
                     {sectionProps.sessions.length}
                   </span>

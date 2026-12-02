@@ -9,8 +9,9 @@ export type Ago = "now" | `${number}${"m" | "h" | "d" | "w"}`
  * - `unread`: it finished since you last opened it. A dot, and a bold title.
  * - `failed`: unread, and its last run failed. A red dot.
  * - `running`: it's working now. A spinner, and a shimmering title.
+ * - `asking`: it's waiting for your answer to a question. A question mark, and a bold title.
  */
-export type DemoState = "read" | "unread" | "failed" | "running"
+export type DemoState = "read" | "unread" | "failed" | "running" | "asking"
 
 export interface DemoGroup {
   readonly path: string
@@ -23,6 +24,8 @@ export interface DemoSubagent {
   readonly title: string
   readonly ago: Ago
   readonly running?: boolean
+  /** Waiting for your answer to a question, which marks every session above it too. */
+  readonly asking?: boolean
   /** Listed oldest first. */
   readonly subagents?: readonly DemoSubagent[]
 }

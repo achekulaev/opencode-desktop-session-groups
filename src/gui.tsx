@@ -46,7 +46,8 @@ export default Plugin.define({
             <Show when={actions.unreadCount() > 0}>
               <span class="sf-unread sf-tab-dot" aria-hidden="true" />
             </Show>
-            {/* While at least one session is working, so it shows from other tabs too. */}
+            {/* While at least one session is working, so it shows from other tabs too. One that waits for an answer
+                counts as unread instead. */}
             <Show when={actions.anyWorking()}>
               <Spinner size={12} />
             </Show>
