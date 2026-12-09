@@ -1,211 +1,37 @@
-import { batch, createMemo, createSignal } from "solid-js"
+import { batch, createMemo, createRoot, createSignal, onCleanup } from "solid-js"
 import { createStore, produce, reconcile } from "solid-js/store"
 import { Command, type Context, type Mutable } from "@opencode/plugin/gui"
-import type { DemoHooks, PanelData, SessionWriter } from "../data"
-import { expandHome, parentOf, rebase, resolveFolder, within, type SessionEntry } from "../groups"
-import { initialPrefs, UNGROUPED, type Prefs, type PrefsStore } from "../prefs"
+import type { DemoHooks, PanelData, ServerData, SessionKey, SessionWriter } from "../data"
+import { expandHome, parentOf, rebase, resolveFolder, withAncestors, within, type SessionEntry } from "../groups"
+import { initialPrefs, serverPrefs, UNGROUPED, type Prefs, type PrefsStore } from "../prefs"
 import type { GroupDefinition } from "../rpc"
 import type { SessionIndex } from "../sessions"
 import type { GroupSettings } from "../settings"
 import type { SubagentEntry, SubagentIndex } from "../subagents"
-import { agoMs, type DemoSubagent, type Scene } from "./scene"
+import { agoMs, type DemoServer, type DemoSubagent, type Scene } from "./scene"
 import { scenes } from "./scenes"
 
 const HOUR = 3_600_000
 
+/** What a scene names by title on one server: its sessions' ids. */
+interface Built {
+  readonly data: ServerData
+  readonly ids: ReadonlyMap<string, string>
+}
+
 /**
- * The panel's data in demo mode: the made-up sessions and groups of `scenes.ts`, kept in memory. Nothing the panel
- * does reaches the server or the saved prefs. The "Show demo scene…" command switches scenes.
+ * The panel's data in demo mode: the made-up servers, sessions and groups of `scenes.ts`, kept in memory. Nothing the
+ * panel does reaches a server or the saved prefs. The "Show demo scene…" command switches scenes.
  */
 export function createDemoData(ctx: Context): PanelData {
-  const [sessions, setSessions] = createStore<SessionIndex["state"]>({ byId: {}, status: "ready", refreshing: false })
-  const [subs, setSubs] = createStore<{ byId: Record<string, SubagentEntry>; expanded: Record<string, boolean> }>({
-    byId: {},
-    expanded: {},
-  })
-  const [groups, setGroups] = createStore<{ list: GroupDefinition[]; home: string }>({ list: [], home: "" })
   const [prefsValue, setPrefsValue] = createSignal<Prefs>(initialPrefs)
-  const [working, setWorking] = createSignal<ReadonlySet<string>>(new Set())
-  const [asking, setAsking] = createSignal<ReadonlySet<string>>(new Set())
-  const [current, setCurrent] = createSignal("")
+  const [servers, setServers] = createSignal<readonly ServerData[]>([])
+  const [current, setCurrent] = createSignal<SessionKey | undefined>()
   // Picking a scene again types its query again, also when it's the same text.
   const [query, setQuery] = createSignal("", { equals: false })
   let sceneID = ""
-  let created = 0
-
-  function apply(scene: Scene) {
-    const now = Date.now()
-    const { home } = scene.world
-    const definitions: GroupDefinition[] = scene.world.groups.map((group) => ({
-      path: group.path,
-      ...(group.directory ? { directory: expandHome(group.directory, home) } : {}),
-      ...(group.context ? { context: group.context } : {}),
-    }))
-    const defaults = new Map(definitions.flatMap((group) => (group.directory ? [[group.path, group.directory] as const] : [])))
-    const ids = new Map<string, string>()
-    const roots: Record<string, SessionEntry> = {}
-    const children: Record<string, SubagentEntry> = {}
-    const running = new Set<string>()
-    const waiting = new Set<string>()
-    let count = 0
-    const idFor = (title: string) => {
-      const id = `demo_${++count}`
-      ids.set(title, id)
-      return id
-    }
-
-    /** `line` is the sessions from the root down to the subagents' parent. */
-    const addSubagents = (line: readonly string[], list: readonly DemoSubagent[], directory: string) => {
-      for (const subagent of list) {
-        const id = idFor(subagent.title)
-        // Created in the order the scene lists them.
-        children[id] = {
-          id,
-          parentID: line[line.length - 1]!,
-          title: subagent.title,
-          directory,
-          created: count,
-          updated: now - agoMs(subagent.ago),
-        }
-        // As in the app, a running subagent shows a spinner on every session above it. One waiting for an answer is
-        // running too, and shows a question mark above it instead.
-        if (subagent.running || subagent.asking) [...line, id].forEach((item) => running.add(item))
-        if (subagent.asking) [...line, id].forEach((item) => waiting.add(item))
-        addSubagents([...line, id], subagent.subagents ?? [], directory)
-      }
-    }
-
-    for (const session of scene.world.sessions) {
-      const id = idFor(session.title)
-      const updated = now - agoMs(session.ago)
-      const state = session.state ?? "read"
-      const directory = session.directory
-        ? expandHome(session.directory, home)
-        : resolveFolder(defaults, session.group, home).directory
-      // Unread: it went idle after you last viewed it. A running session was read before its run started.
-      const busy = state === "running" || state === "asking"
-      const idle = busy ? updated - HOUR : updated
-      roots[id] = {
-        id,
-        title: session.title,
-        directory,
-        updated,
-        idle,
-        viewed: state === "unread" || state === "failed" ? undefined : idle,
-        failed: state === "failed",
-        archived: session.archived ? updated : undefined,
-        group: session.group,
-      }
-      if (busy) running.add(id)
-      if (state === "asking") waiting.add(id)
-      addSubagents([id], session.subagents ?? [], directory)
-    }
-
-    const expanded = (scene.expanded ?? []).flatMap((title) => {
-      const id = ids.get(title)
-      return id ? [[id, true] as const] : []
-    })
-    sceneID = scene.id
-    batch(() => {
-      setSessions("byId", reconcile(roots))
-      setSubs(reconcile({ byId: children, expanded: Object.fromEntries(expanded) }))
-      setGroups({ list: definitions, home })
-      setPrefsValue({
-        ...initialPrefs,
-        collapsed: [...(scene.collapsed ?? []), ...(scene.ungroupedCollapsed ? [UNGROUPED] : [])],
-        showArchived: scene.showArchived ?? false,
-      })
-      setWorking(running)
-      setAsking(waiting)
-      setCurrent(ids.get(scene.current) ?? "")
-      setQuery(scene.query ?? "")
-    })
-  }
-
-  const index: SessionIndex = {
-    state: sessions,
-    entries: () => Object.values(sessions.byId),
-    get: (id) => sessions.byId[id],
-    patch(id, fields) {
-      if (!sessions.byId[id]) return
-      setSessions(produce((draft) => void (draft.byId[id] = { ...draft.byId[id]!, ...fields })))
-    },
-    remove: (id) => setSessions(produce((draft) => void delete draft.byId[id])),
-    ensure: () => Promise.resolve(),
-    refresh() {},
-  }
-
-  const byParent = createMemo(() => {
-    const map = new Map<string, SubagentEntry[]>()
-    for (const entry of Object.values(subs.byId)) map.set(entry.parentID, [...(map.get(entry.parentID) ?? []), entry])
-    for (const list of map.values()) list.sort((a, b) => a.created - b.created)
-    return map
-  })
-
-  const subagents: SubagentIndex = {
-    get: (id) => subs.byId[id],
-    entries: () => Object.values(subs.byId),
-    childrenOf: (id) => byParent().get(id) ?? [],
-    has: (id) => byParent().has(id),
-    isExpanded: (id) => !!subs.expanded[id],
-    ensure() {},
-    async probe() {},
-    toggle: (id) => setSubs("expanded", id, (open) => !open),
-    async trace() {},
-    async search() {},
-    refresh() {},
-  }
-
-  const api: ReturnType<GroupSettings["api"]> = {
-    list: async () => ({ groups: groups.list, home: groups.home }),
-    async save(path, directory, context) {
-      const group: GroupDefinition = {
-        path,
-        ...(directory?.trim() ? { directory: expandHome(directory.trim(), groups.home) } : {}),
-        ...(context?.trim() ? { context: context.trim() } : {}),
-      }
-      setGroups("list", (list) => [...list.filter((item) => item.path !== path), group])
-      return group
-    },
-    async rename(from, to) {
-      setGroups("list", (list) => {
-        const kept = list.filter((item) => !within(item.path, from))
-        const moved = list
-          .filter((item) => within(item.path, from))
-          .map((item) => ({ ...item, path: rebase(item.path, from, to) }))
-        // A group merged into an existing one keeps the existing one's settings.
-        return [...kept, ...moved.filter((item) => !kept.some((other) => other.path === item.path))]
-      })
-    },
-    async remove(path) {
-      const parent = parentOf(path)
-      setGroups("list", (list) => {
-        const kept = list.filter((item) => !within(item.path, path))
-        return parent && !kept.some((item) => item.path === parent) ? [...kept, { path: parent }] : kept
-      })
-    },
-    async import(paths) {
-      setGroups("list", (list) => [
-        ...list,
-        ...paths.filter((path) => !list.some((item) => item.path === path)).map((path) => ({ path })),
-      ])
-    },
-    onChanged: () => () => {},
-  }
-
-  const settings: GroupSettings = {
-    api: () => api,
-    paths: () => groups.list.map((group) => group.path),
-    defaults: createMemo(
-      () => new Map(groups.list.flatMap((group) => (group.directory ? [[group.path, group.directory] as const] : []))),
-    ),
-    contexts: createMemo(
-      () => new Map(groups.list.flatMap((group) => (group.context ? [[group.path, group.context] as const] : []))),
-    ),
-    home: () => groups.home,
-    ensure: () => Promise.resolve(),
-    refresh() {},
-  }
+  let disposeServers = () => {}
+  onCleanup(() => disposeServers())
 
   const prefs: PrefsStore = {
     get value() {
@@ -220,32 +46,259 @@ export function createDemoData(ctx: Context): PanelData {
     set: (next) => void setPrefsValue(next),
   }
 
-  // The panel updates its own copy of a session after each change, so there's nothing else to keep.
-  const done = async () => {}
-  const writer: SessionWriter = {
-    setGroup: done,
-    rename: done,
-    setArchived: done,
-    view: done,
-    remove: done,
-    async create({ directory, group }) {
-      const id = `demo_new_${++created}`
-      setSessions("byId", id, { id, title: "Untitled session", directory, updated: Date.now(), group })
-      return id
-    },
+  /** One made-up server; `count` numbers sessions across servers, so their ids stay unique. */
+  function createDemoServer(spec: DemoServer, id: string, builtin: boolean, scene: Scene, count: { value: number }): Built {
+    const now = Date.now()
+    const { home } = spec
+    const connected = spec.connected !== false
+    const plugin = spec.plugin !== false
+    const definitions: GroupDefinition[] = plugin
+      ? spec.groups.map((group) => ({
+          path: group.path,
+          ...(group.directory ? { directory: expandHome(group.directory, home) } : {}),
+          ...(group.context ? { context: group.context } : {}),
+        }))
+      : []
+    const defaults = new Map(definitions.flatMap((group) => (group.directory ? [[group.path, group.directory] as const] : [])))
+    const ids = new Map<string, string>()
+    const roots: Record<string, SessionEntry> = {}
+    const children: Record<string, SubagentEntry> = {}
+    const running = new Set<string>()
+    const waiting = new Set<string>()
+    const idFor = (title: string) => {
+      const sessionID = `demo_${++count.value}`
+      ids.set(title, sessionID)
+      return sessionID
+    }
+
+    /** `line` is the sessions from the root down to the subagents' parent. */
+    const addSubagents = (line: readonly string[], list: readonly DemoSubagent[], directory: string) => {
+      for (const subagent of list) {
+        const sessionID = idFor(subagent.title)
+        // Created in the order the scene lists them.
+        children[sessionID] = {
+          id: sessionID,
+          parentID: line[line.length - 1]!,
+          title: subagent.title,
+          directory,
+          created: count.value,
+          updated: now - agoMs(subagent.ago),
+        }
+        // As in the app, a running subagent shows a spinner on every session above it. One waiting for an answer is
+        // running too, and shows a question mark above it instead.
+        if (subagent.running || subagent.asking) [...line, sessionID].forEach((item) => running.add(item))
+        if (subagent.asking) [...line, sessionID].forEach((item) => waiting.add(item))
+        addSubagents([...line, sessionID], subagent.subagents ?? [], directory)
+      }
+    }
+
+    for (const session of spec.sessions) {
+      const sessionID = idFor(session.title)
+      const updated = now - agoMs(session.ago)
+      const state = session.state ?? "read"
+      const directory = session.directory
+        ? expandHome(session.directory, home)
+        : resolveFolder(defaults, session.group, home).directory
+      // Unread: it went idle after you last viewed it. A running session was read before its run started.
+      const busy = state === "running" || state === "asking"
+      const idle = busy ? updated - HOUR : updated
+      roots[sessionID] = {
+        id: sessionID,
+        title: session.title,
+        directory,
+        updated,
+        idle,
+        viewed: state === "unread" || state === "failed" ? undefined : idle,
+        failed: state === "failed",
+        archived: session.archived ? updated : undefined,
+        group: session.group,
+      }
+      if (busy) running.add(sessionID)
+      if (state === "asking") waiting.add(sessionID)
+      addSubagents([sessionID], session.subagents ?? [], directory)
+    }
+
+    const [sessions, setSessions] = createStore<SessionIndex["state"]>({ byId: roots, status: "ready", refreshing: false })
+    const expanded = (scene.expanded ?? []).flatMap((title) => {
+      const sessionID = ids.get(title)
+      return sessionID ? [[sessionID, true] as const] : []
+    })
+    const [subs, setSubs] = createStore<{ byId: Record<string, SubagentEntry>; expanded: Record<string, boolean> }>({
+      byId: children,
+      expanded: Object.fromEntries(expanded),
+    })
+    const [groups, setGroups] = createStore<{ list: GroupDefinition[] }>({ list: definitions })
+
+    const index: SessionIndex = {
+      state: sessions,
+      entries: () => Object.values(sessions.byId),
+      get: (sessionID) => sessions.byId[sessionID],
+      patch(sessionID, fields) {
+        if (!sessions.byId[sessionID]) return
+        setSessions(produce((draft) => void (draft.byId[sessionID] = { ...draft.byId[sessionID]!, ...fields })))
+      },
+      remove: (sessionID) => setSessions(produce((draft) => void delete draft.byId[sessionID])),
+      ensure: () => Promise.resolve(),
+      refresh() {},
+    }
+
+    const byParent = createMemo(() => {
+      const map = new Map<string, SubagentEntry[]>()
+      for (const entry of Object.values(subs.byId)) map.set(entry.parentID, [...(map.get(entry.parentID) ?? []), entry])
+      for (const list of map.values()) list.sort((a, b) => a.created - b.created)
+      return map
+    })
+
+    const subagents: SubagentIndex = {
+      get: (sessionID) => subs.byId[sessionID],
+      entries: () => Object.values(subs.byId),
+      childrenOf: (sessionID) => byParent().get(sessionID) ?? [],
+      has: (sessionID) => byParent().has(sessionID),
+      isExpanded: (sessionID) => !!subs.expanded[sessionID],
+      ensure() {},
+      async probe() {},
+      toggle: (sessionID) => setSubs("expanded", sessionID, (open) => !open),
+      async trace() {},
+      async search() {},
+      refresh() {},
+    }
+
+    const api: ReturnType<GroupSettings["api"]> = {
+      list: async () => ({ groups: groups.list, home }),
+      async save(path, directory, context) {
+        const group: GroupDefinition = {
+          path,
+          ...(directory?.trim() ? { directory: expandHome(directory.trim(), home) } : {}),
+          ...(context?.trim() ? { context: context.trim() } : {}),
+        }
+        setGroups("list", (list) => [...list.filter((item) => item.path !== path), group])
+        return group
+      },
+      async rename(from, to) {
+        setGroups("list", (list) => {
+          const kept = list.filter((item) => !within(item.path, from))
+          const moved = list
+            .filter((item) => within(item.path, from))
+            .map((item) => ({ ...item, path: rebase(item.path, from, to) }))
+          // A group merged into an existing one keeps the existing one's settings.
+          return [...kept, ...moved.filter((item) => !kept.some((other) => other.path === item.path))]
+        })
+      },
+      async remove(path) {
+        const parent = parentOf(path)
+        setGroups("list", (list) => {
+          const kept = list.filter((item) => !within(item.path, path))
+          return parent && !kept.some((item) => item.path === parent) ? [...kept, { path: parent }] : kept
+        })
+      },
+      async import(paths) {
+        setGroups("list", (list) => [
+          ...list,
+          ...paths.filter((path) => !list.some((item) => item.path === path)).map((path) => ({ path })),
+        ])
+      },
+      onChanged: () => () => {},
+    }
+
+    const settings: GroupSettings = {
+      api: () => api,
+      paths: () => groups.list.map((group) => group.path),
+      defaults: createMemo(
+        () => new Map(groups.list.flatMap((group) => (group.directory ? [[group.path, group.directory] as const] : []))),
+      ),
+      contexts: createMemo(
+        () => new Map(groups.list.flatMap((group) => (group.context ? [[group.path, group.context] as const] : []))),
+      ),
+      home: () => (plugin ? home : undefined),
+      missing: () => !plugin,
+      ensure: () => Promise.resolve(),
+      refresh() {},
+    }
+
+    // The panel updates its own copy of a session after each change, so there's nothing else to keep.
+    const done = async () => {}
+    const writer: SessionWriter = {
+      setGroup: done,
+      rename: done,
+      setArchived: done,
+      view: done,
+      remove: done,
+      async create({ directory, group }) {
+        const sessionID = `demo_new_${++count.value}`
+        setSessions("byId", sessionID, { id: sessionID, title: "Untitled session", directory, updated: Date.now(), group })
+        return sessionID
+      },
+    }
+
+    const data: ServerData = {
+      id,
+      builtin,
+      name: () => spec.name,
+      local: () => builtin,
+      connected: () => connected,
+      index,
+      subagents,
+      settings,
+      prefs: serverPrefs(prefs, id, builtin),
+      writer,
+      working: () => (connected ? running : new Set()),
+      asking: () => (connected ? waiting : new Set()),
+    }
+    return { data, ids }
+  }
+
+  function apply(scene: Scene) {
+    const specs = [scene.world, ...(scene.world.servers ?? [])]
+    const count = { value: 0 }
+    disposeServers()
+    const built = createRoot((dispose) => {
+      disposeServers = dispose
+      return specs.map((spec, at) => createDemoServer(spec, at === 0 ? "demo" : `demo-${at}`, at === 0, scene, count))
+    })
+    // Each server collapses the scene's groups it has.
+    const collapsedOn = (spec: DemoServer) => {
+      const paths = withAncestors([
+        ...spec.groups.map((group) => group.path),
+        ...spec.sessions.flatMap((session) => (session.group ? [session.group] : [])),
+      ])
+      return [...(scene.collapsed ?? []).filter((path) => paths.has(path)), ...(scene.ungroupedCollapsed ? [UNGROUPED] : [])]
+    }
+    const currentKey = built.flatMap(({ data, ids }) => {
+      const sessionID = ids.get(scene.current)
+      return sessionID ? [{ server: data.id, id: sessionID }] : []
+    })[0]
+    sceneID = scene.id
+    batch(() => {
+      setServers(built.map((item) => item.data))
+      setPrefsValue({
+        ...initialPrefs,
+        collapsed: collapsedOn(specs[0]!),
+        servers: Object.fromEntries(
+          built.slice(1).map(({ data }, at) => [data.id, { collapsed: collapsedOn(specs[at + 1]!), unread: [] }]),
+        ),
+        collapsedServers: built
+          .filter(({ data }) => (scene.collapsedServers ?? []).includes(data.name()))
+          .map(({ data }) => data.id),
+        showArchived: scene.showArchived ?? false,
+      })
+      setCurrent(currentKey)
+      setQuery(scene.query ?? "")
+    })
   }
 
   const demo: DemoHooks = {
     current,
     query,
     // Opening a session reads it, as in the app.
-    open(sessionID) {
-      setCurrent(sessionID)
-      const entry = sessions.byId[sessionID]
-      if (entry?.idle !== undefined) index.patch(sessionID, { viewed: entry.idle })
-      if (prefsValue().unread.includes(sessionID))
-        prefs.update((draft) => {
-          draft.unread = draft.unread.filter((id) => id !== sessionID)
+    open(session) {
+      setCurrent(session)
+      const server = servers().find((item) => item.id === session.server)
+      if (!server) return
+      const entry = server.index.get(session.id)
+      if (entry?.idle !== undefined) server.index.patch(session.id, { viewed: entry.idle })
+      if (server.prefs.unread().includes(session.id))
+        server.prefs.update((draft) => {
+          draft.unread = draft.unread.filter((id) => id !== session.id)
         })
     },
   }
@@ -271,5 +324,5 @@ export function createDemoData(ctx: Context): PanelData {
 
   apply(scenes.find((scene) => scene.id === __DEMO_SCENE__) ?? scenes[0]!)
 
-  return { index, subagents, settings, prefs, writer, working, asking, demo }
+  return { servers, prefs, demo }
 }

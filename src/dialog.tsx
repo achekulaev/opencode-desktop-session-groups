@@ -28,6 +28,8 @@ export function createGroupDialog(
     contexts(parent: string | undefined): readonly { path: string; text: string }[]
     home(): string | undefined
     exists(path: string): boolean
+    /** The folder picker can choose the server's folders: its paths are this machine's. */
+    browsable(): boolean
   },
 ) {
   const ui = ctx.ui
@@ -140,7 +142,7 @@ export function createGroupDialog(
                 }}
                 onSubmit={() => void submit()}
               />
-              <Show when={ctx.desktop}>
+              <Show when={ctx.desktop && context.browsable()}>
                 <ui.Button variant="neutral" onClick={() => void browse()}>
                   Choose…
                 </ui.Button>

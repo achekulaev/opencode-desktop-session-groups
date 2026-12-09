@@ -38,6 +38,8 @@ and keep finished work out of the sidebar without losing it.
   Subagents whose titles match show under their session too.
 - **The agent can organize too.** The plugin gives the agent tools to list groups, move sessions and start new
   sessions in a group. They work from the terminal as well.
+- **Every server you connect.** When the app is connected to more than one server, such as a machine over SSH, each
+  gets its own section with its own groups. With just one, the panel shows no sections.
 - **It remembers.** Collapsed groups, the archived toggle and your unread marks are kept across app restarts. Which
   sessions show their subagents is forgotten when the app restarts.
 
@@ -75,6 +77,19 @@ opencode plugin remove opencode-desktop-session-groups
 ```
 
 Each session's group is saved on the session itself, so removing and reinstalling the plugin keeps it.
+
+### On other servers
+
+The panel also lists the sessions of every other server OpenCode Desktop connects to, such as a machine over SSH. To
+keep groups, default folders and context there, and to give the agent its tools in those sessions, install the plugin
+on that server too. Run this on that machine:
+
+```sh
+opencode plugin add opencode-desktop-session-groups
+```
+
+The app loads the panel only from its own server, so this adds no second panel. Without the plugin on a server, its
+section still lists its sessions in their groups, but it can't create groups or sessions there.
 
 ## Use
 
@@ -177,12 +192,15 @@ session's folder as the resource. OpenCode allows it by default. To be asked fir
 - **A session's group** is saved on the session, in its metadata under the `session-groups` key. Every client of the
   same server sees it.
 - **Groups, their default folders and their context** are saved by the plugin's server part, so the panel and the
-  agent tools share them, and the server adds the context to each model request.
+  agent tools share them, and the server adds the context to each model request. Each server keeps its own groups.
 - **Collapsed groups, the archived toggle and unread marks** are saved in OpenCode Desktop. The agent tools don't
   see them. Which sessions show their subagents is kept in memory only.
 - **Archiving** uses OpenCode's own archive, the same as **Cmd+Shift+S**.
 
-The panel lists the sessions of OpenCode Desktop's own server only.
+While the app is connected to more than one server, the panel shows a section for each one, the app's own server
+first. A server that loaded its sessions stays listed while the app reconnects to it, marked **Not connected**. A
+session moves only between groups on its own server. A new group goes on the server of the session you're in, or use
+the ⋯ menu of a server's section.
 
 Earlier versions called groups "folders" and kept them under the `session-folders` metadata key. The plugin still
 reads that key, and moves sessions to the new key when it loads.

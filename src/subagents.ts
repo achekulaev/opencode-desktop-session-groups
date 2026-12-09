@@ -1,9 +1,9 @@
 import { batch, createMemo, createSignal, onCleanup } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import type { SessionInfo } from "@opencode/client"
-import { createKeyed, type Context, type ServerRef } from "@opencode/plugin/gui"
+import { createKeyed, type ServerRef } from "@opencode/plugin/gui"
 import { activityTime } from "./groups"
-import { builtinServer, type SessionIndex } from "./sessions"
+import type { ServerSource, SessionIndex } from "./sessions"
 
 const PAGE_SIZE = 200
 
@@ -31,7 +31,7 @@ const titleOf = (title: string | undefined) => title?.trim() || "Untitled sessio
  * session and to search matches. Kept current from the server's events. Which sessions are expanded is kept in memory
  * only.
  */
-export function createSubagentIndex(ctx: Context, index: SessionIndex) {
+export function createSubagentIndex(server: ServerSource, index: SessionIndex) {
   const [state, setState] = createStore<{
     byId: Record<string, SubagentEntry>
     /** Whether the session started at least one subagent, once known. */
@@ -147,15 +147,15 @@ export function createSubagentIndex(ctx: Context, index: SessionIndex) {
 
   /** Makes sure the session and every subagent above it are known, up to its root session. */
   async function trace(id: string) {
-    const server = builtinServer(ctx)
-    if (!server) return
+    const source = server()
+    if (!source) return
     let current: string | undefined = id
     for (let depth = 0; current && !index.get(current) && depth < MAX_DEPTH; depth++)
-      current = (state.byId[current] ?? (await lookup(server, current)))?.parentID
+      current = (state.byId[current] ?? (await lookup(source, current)))?.parentID
   }
 
   createKeyed(
-    () => wanted() && builtinServer(ctx),
+    () => wanted() && server(),
     (server) => {
       const listeners = [
         server.data.on("session.created", (event) => {
@@ -202,11 +202,11 @@ export function createSubagentIndex(ctx: Context, index: SessionIndex) {
     },
     /** Asks the server, once per session, whether it started any subagent. */
     async probe(id: string) {
-      const server = builtinServer(ctx)
-      if (!server || state.has[id] !== undefined || probing.has(id)) return
+      const source = server()
+      if (!source || state.has[id] !== undefined || probing.has(id)) return
       probing.add(id)
       try {
-        const page = await server.client.session.list({ parentID: id, limit: 1 })
+        const page = await source.client.session.list({ parentID: id, limit: 1 })
         if (state.has[id] === undefined) setState("has", id, page.data.some((info) => info.parentID === id))
       } catch {
         // The next hover asks again.
@@ -218,23 +218,23 @@ export function createSubagentIndex(ctx: Context, index: SessionIndex) {
     toggle(id: string) {
       const open = !state.expanded[id]
       setState("expanded", id, open)
-      const server = builtinServer(ctx)
-      if (open && server) void load(server, id)
+      const source = server()
+      if (open && source) void load(source, id)
     },
     trace,
     /** Asks the server for sessions whose titles match, and keeps the subagents among them with the lines above them. */
     async search(query: string, signal: AbortSignal) {
-      const server = builtinServer(ctx)
-      if (!server) return
+      const source = server()
+      if (!source) return
       try {
-        let page = await server.client.session.list({ search: query, limit: PAGE_SIZE }, { signal })
+        let page = await source.client.session.list({ search: query, limit: PAGE_SIZE }, { signal })
         for (;;) {
           const found = page.data.filter((info) => info.parentID)
           batch(() => found.forEach(remember))
           await Promise.all(found.map((info) => trace(info.parentID!)))
           const cursor = page.cursor.next
           if (signal.aborted || !cursor || page.data.length < PAGE_SIZE) break
-          page = await server.client.session.list({ cursor, limit: PAGE_SIZE }, { signal })
+          page = await source.client.session.list({ cursor, limit: PAGE_SIZE }, { signal })
         }
       } catch {
         // Aborted by the next query, or the server is unreachable: the search shows root sessions only.
@@ -242,9 +242,9 @@ export function createSubagentIndex(ctx: Context, index: SessionIndex) {
     },
     /** Loads the subagents of every expanded session again. */
     refresh() {
-      const server = builtinServer(ctx)
-      if (!server) return
-      for (const [id, open] of Object.entries(state.expanded)) if (open) void load(server, id)
+      const source = server()
+      if (!source) return
+      for (const [id, open] of Object.entries(state.expanded)) if (open) void load(source, id)
     },
   }
 }

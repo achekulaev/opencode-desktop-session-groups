@@ -1,7 +1,7 @@
 import { createMemo } from "solid-js"
 import type { SessionInfo } from "@opencode/client"
 import { createKeyed, type Context, type SessionRef } from "@opencode/plugin/gui"
-import type { PanelData } from "./data"
+import type { PanelData, ServerData, SessionKey } from "./data"
 import { createGroupDialog } from "./dialog"
 import {
   compareNames,
@@ -19,7 +19,7 @@ import {
   within,
   type SessionEntry,
 } from "./groups"
-import { builtinServer } from "./sessions"
+import { MISSING_MESSAGE } from "./settings"
 
 const NEW_GROUP = "\u0000new"
 const NO_GROUP = "\u0000none"
@@ -27,12 +27,146 @@ const NO_GROUP = "\u0000none"
 export const plural = (count: number, one: string, other: string) => `${count} ${count === 1 ? one : other}`
 
 export type Actions = ReturnType<typeof createActions>
+export type ServerActions = ReturnType<typeof createServerActions>
+
+/** What every server's actions share. */
+interface Shared {
+  readonly ctx: Context
+  readonly data: PanelData
+  /** The panel lists more than one server. Reactive. */
+  readonly multiple: () => boolean
+  open(session: SessionKey): void
+  fail(title: string, error: unknown): void
+}
 
 /** Group and session actions shared by the panel, the session header and the commands. Call it in setup. */
 export function createActions(ctx: Context, data: PanelData) {
-  const { index, settings, prefs, writer } = data
+  const { prefs } = data
   /** The panel's one pinned tab. */
   const panelKey = `${ctx.id}:main`
+
+  const fail = (title: string, error: unknown) =>
+    void ctx.toast.show({ variant: "error", title, description: errorMessage(error) })
+
+  // A session opened from the panel shows the panel too, so the user can keep browsing from there.
+  let follow: SessionKey | undefined
+  createKeyed(
+    () => ctx.sessions.current(),
+    (session) => {
+      if (session.id !== follow?.id || session.server.id !== follow.server) return
+      follow = undefined
+      if (ctx.layout.state(panelKey, session) !== "visible") ctx.layout.open(panelKey, session)
+    },
+  )
+
+  function open(session: SessionKey) {
+    if (data.demo) return data.demo.open(session)
+    if (!ctx.servers.get(session.server)) return fail("Could not open the session", "The app doesn't list its server.")
+    const current = ctx.sessions.current()
+    const other = current && (current.id !== session.id || current.server.id !== session.server)
+    follow = other && ctx.layout.state(panelKey, current) === "visible" ? session : undefined
+    ctx.tabs.open({ server: session.server, id: session.id }, { focus: true })
+  }
+
+  const cache = new WeakMap<ServerData, ServerActions>()
+  const shared: Shared = { ctx, data, multiple: () => servers().length > 1, open, fail }
+
+  /** Every listed server's actions, the app's own server first. Reactive. */
+  const all = createMemo(() =>
+    data.servers().map((server) => {
+      let actions = cache.get(server)
+      if (!actions) cache.set(server, (actions = createServerActions(shared, server)))
+      return actions
+    }),
+  )
+
+  /**
+   * The servers the panel shows: the app's own, and every other one that's connected or has loaded its sessions in
+   * this window, so a short disconnect doesn't change the panel's layout. Reactive.
+   */
+  const servers = createMemo(() =>
+    all().filter(
+      ({ data }) => data.builtin || data.connected() || data.index.state.status === "ready",
+    ),
+  )
+
+  /** The actions of the server the session is on. Reactive. */
+  const forSession = (session: SessionRef) => all().find((server) => server.id === session.server.id)
+
+  // Opening a session reads it, as the app clears its own unread marks.
+  createKeyed(
+    () => ctx.sessions.current()?.visit,
+    () => {
+      const session = ctx.sessions.current()
+      if (session) forSession(session)?.clearMark(session.id)
+    },
+  )
+
+  /** The app's synced copy of a session; undefined until the app has loaded it. */
+  const synced = (session: SessionRef) =>
+    session.server.data.session.get(session.id) as SessionInfo | undefined
+
+  return {
+    panelKey,
+    servers,
+    /** The panel shows a section for each server: more than one is connected. Reactive. */
+    multiple: shared.multiple,
+    forSession,
+    /** Sessions the panel shows as unread, on every server. See `ServerActions.unreadCount`. Reactive. */
+    unreadCount: createMemo(() => all().reduce((sum, server) => sum + server.unreadCount(), 0)),
+    /** At least one session is working on any server, other than waiting for an answer. Reactive. */
+    anyWorking: () => all().some((server) => server.anyWorking()),
+    /** Starts loading every listed server's sessions, each once it's connected. */
+    ensure: () => void Promise.all(all().map((server) => server.data.index.ensure())),
+    /** Loads every server's sessions, subagents and groups again. */
+    refresh() {
+      for (const { data } of all()) {
+        data.index.refresh()
+        data.subagents.refresh()
+        data.settings.refresh()
+      }
+    },
+    /** A subagent's session has no group of its own. */
+    isRoot: (session: SessionRef) => !synced(session)?.parentID,
+    /** The session's group, from the index once it has the session, else from the app's synced copy. Reactive. */
+    groupOf(session: SessionRef) {
+      const entry = forSession(session)?.data.index.get(session.id)
+      return entry ? entry.group : readGroup(synced(session)?.metadata)
+    },
+
+    isServerCollapsed: (id: string) => prefs.value.collapsedServers.includes(id),
+    toggleServerCollapsed(id: string) {
+      prefs.update((draft) => {
+        const at = draft.collapsedServers.indexOf(id)
+        if (at >= 0) draft.collapsedServers.splice(at, 1)
+        else draft.collapsedServers.push(id)
+      })
+    },
+
+    showArchived: () => prefs.value.showArchived,
+    toggleArchived() {
+      prefs.update((draft) => {
+        draft.showArchived = !draft.showArchived
+      })
+    },
+
+    /** Shows the panel in the current session's side region. */
+    showPanel() {
+      const session = ctx.sessions.current()
+      if (session) ctx.layout.open(panelKey, session)
+    },
+  }
+}
+
+/** One server's group and session actions. */
+function createServerActions(shared: Shared, server: ServerData) {
+  const { ctx, fail } = shared
+  const { index, settings, writer } = server
+  const prefs = server.prefs
+  const showArchived = () => shared.data.prefs.value.showArchived
+
+  /** Names the server in dialogs while the panel lists more than one. */
+  const on = () => (shared.multiple() ? ` on ${server.name()}` : "")
 
   /** Every group: the ones the server keeps and the ones sessions are in, with their parents. Reactive. */
   const knownGroups = () =>
@@ -42,20 +176,24 @@ export function createActions(ctx: Context, data: PanelData) {
 
   const inGroup = (path: string) => index.entries().filter((entry) => entry.group && within(entry.group, path))
 
-  const fail = (title: string, error: unknown) =>
-    void ctx.toast.show({ variant: "error", title, description: errorMessage(error) })
-
   const ready = () => Promise.all([index.ensure(), settings.ensure()])
+
+  /** Without the plugin's server part, the server keeps no groups: say so, and how to install it. */
+  const missing = () => {
+    if (!settings.missing()) return false
+    void ctx.toast.show({ variant: "error", title: `The plugin isn't installed${on()}`, description: MISSING_MESSAGE })
+    return true
+  }
 
   /** Keeps the group on the server, so it stays while it holds no session. */
   const remember = async (path: string) => {
-    if (settings.paths().includes(path)) return
+    if (settings.missing() || settings.paths().includes(path)) return
     await settings.api().import([path])
   }
 
   const expand = (path: string) => {
     const open = withAncestors([path])
-    if (!prefs.value.collapsed.some((entry) => open.has(entry))) return
+    if (!prefs.collapsed().some((entry) => open.has(entry))) return
     prefs.update((draft) => {
       draft.collapsed = draft.collapsed.filter((entry) => !open.has(entry))
     })
@@ -76,22 +214,11 @@ export function createActions(ctx: Context, data: PanelData) {
   }
 
   const closeTab = (sessionID: string) => {
-    const tab = ctx.tabs.list().find((item) => item.session?.id === sessionID)
+    const tab = ctx.tabs.list().find((item) => item.session?.id === sessionID && item.session.server.id === server.id)
     if (tab) ctx.tabs.close(tab.key)
   }
 
-  // A session opened from the panel shows the panel too, so the user can keep browsing from there.
-  let follow: string | undefined
-  createKeyed(
-    () => ctx.sessions.current(),
-    (session) => {
-      if (session.id !== follow) return
-      follow = undefined
-      if (ctx.layout.state(panelKey, session) !== "visible") ctx.layout.open(panelKey, session)
-    },
-  )
-
-  const isMarkedUnread = (sessionID: string) => prefs.value.unread.includes(sessionID)
+  const isMarkedUnread = (sessionID: string) => prefs.unread().includes(sessionID)
 
   const setMarked = (sessionID: string, marked: boolean) => {
     if (isMarkedUnread(sessionID) === marked) return
@@ -99,15 +226,6 @@ export function createActions(ctx: Context, data: PanelData) {
       draft.unread = marked ? [...draft.unread, sessionID] : draft.unread.filter((id) => id !== sessionID)
     })
   }
-
-  // Opening a session reads it, as the app clears its own unread marks.
-  createKeyed(
-    () => ctx.sessions.current()?.visit,
-    () => {
-      const session = ctx.sessions.current()
-      if (session) setMarked(session.id, false)
-    },
-  )
 
   /** Clears our mark, and the app's own unread when the session finished since it was last viewed. */
   async function markRead(sessionID: string) {
@@ -134,6 +252,7 @@ export function createActions(ctx: Context, data: PanelData) {
     contexts: (parent) => contextChain(settings.contexts(), parent),
     home: () => settings.home(),
     exists: (path) => knownGroups().includes(path),
+    browsable: () => server.local(),
   })
 
   /** Saves the group's default folder and context; throws with the server's reason when either is not usable. */
@@ -143,9 +262,10 @@ export function createActions(ctx: Context, data: PanelData) {
 
   async function newGroup(parent?: string): Promise<string | undefined> {
     await ready()
+    if (missing()) return undefined
     let created: string | undefined
     await groupDialog({
-      title: parent ? `New subgroup in ${nameOf(parent)}` : "New group",
+      title: `${parent ? `New subgroup in ${nameOf(parent)}` : "New group"}${on()}`,
       parent,
       name: "",
       directory: "",
@@ -163,9 +283,10 @@ export function createActions(ctx: Context, data: PanelData) {
 
   async function editGroup(path: string) {
     await ready()
+    if (missing()) return
     const parent = parentOf(path)
     await groupDialog({
-      title: `Edit ${nameOf(path)}`,
+      title: `Edit ${nameOf(path)}${on()}`,
       parent,
       name: nameOf(path),
       directory: settings.defaults().get(path) ?? "",
@@ -203,7 +324,7 @@ export function createActions(ctx: Context, data: PanelData) {
   async function pickGroup(options: { title: string; current?: string; allowNone: boolean }) {
     await ready()
     const value = await ctx.dialogs.select<string>({
-      title: options.title,
+      title: `${options.title}${on()}`,
       placeholder: "Search groups",
       current: options.current ?? (options.allowNone ? NO_GROUP : undefined),
       options: [
@@ -222,18 +343,15 @@ export function createActions(ctx: Context, data: PanelData) {
     return value
   }
 
-  function open(sessionID: string) {
-    if (data.demo) return data.demo.open(sessionID)
-    const server = builtinServer(ctx)
-    if (!server) return fail("Could not open the session", "The app's server is not available.")
-    const current = ctx.sessions.current()
-    follow = current && current.id !== sessionID && ctx.layout.state(panelKey, current) === "visible" ? sessionID : undefined
-    ctx.tabs.open({ server: server.id, id: sessionID }, { focus: true })
-  }
+  const open = (sessionID: string) => shared.open({ server: server.id, id: sessionID })
 
-  /** The model of the session you're in, else of the session used most recently. */
+  /**
+   * The model of the session you're in when it's on this server, else of this server's session used most recently.
+   * Each server has its own providers, so another server's model may not exist here.
+   */
   const lastModel = () => {
-    const composer = ctx.screen.current()?.composer.model()
+    const current = ctx.sessions.current()
+    const composer = current?.server.id === server.id ? ctx.screen.current()?.composer.model() : undefined
     if (composer)
       return { providerID: composer.providerID, id: composer.modelID, ...(composer.variant ? { variant: composer.variant } : {}) }
     return index
@@ -245,6 +363,7 @@ export function createActions(ctx: Context, data: PanelData) {
   /** Creates an empty session in the group, in the group's default folder, and opens it. */
   async function newSession(group: string | undefined) {
     await ready()
+    if (missing()) return
     const folder = folderFor(group)
     if (!folder) return fail("Could not create the session", "The plugin's server part is not available.")
     try {
@@ -344,7 +463,7 @@ export function createActions(ctx: Context, data: PanelData) {
     const affected = inGroup(path)
     const parent = parentOf(path)
     const ok = await ctx.dialogs.confirm({
-      title: `Delete group ${nameOf(path)}?`,
+      title: `Delete group ${nameOf(path)}${on()}?`,
       description:
         affected.length === 0
           ? "The group is empty."
@@ -359,7 +478,7 @@ export function createActions(ctx: Context, data: PanelData) {
       (id) => writeSessionGroup(id, parent),
     )
     try {
-      await settings.api().remove(path)
+      if (!settings.missing()) await settings.api().remove(path)
     } catch (error) {
       fail("Could not delete the group", error)
     }
@@ -368,37 +487,28 @@ export function createActions(ctx: Context, data: PanelData) {
     })
   }
 
-  /** The app's synced copy of a session; undefined until the app has loaded it. */
-  const synced = (session: SessionRef) =>
-    session.server.data.session.get(session.id) as SessionInfo | undefined
+  /** Finished since last viewed, or marked unread here. Reactive. */
+  const unread = (entry: SessionEntry) => isUnread(entry) || isMarkedUnread(entry.id)
 
   return {
-    panelKey,
+    id: server.id,
+    data: server,
+    name: server.name,
     knownGroups,
     folderFor,
+    home: () => settings.home(),
     /**
      * Sessions the panel shows as unread: waiting for an answer, or unread and not working. Archived ones only while
      * archived ones are shown. Reactive.
      */
-    unreadCount: createMemo(
-      () =>
-        index
-          .entries()
-          .filter(
-            (entry) =>
-              (prefs.value.showArchived || !entry.archived) &&
-              (data.asking().has(entry.id) ||
-                ((isUnread(entry) || isMarkedUnread(entry.id)) && !data.working().has(entry.id))),
-          ).length,
-    ),
-    home: () => settings.home(),
-    /** A subagent's session has no group of its own. */
-    isRoot: (session: SessionRef) => !synced(session)?.parentID,
-    /** The session's group, from the index once it has the session, else from the app's synced copy. Reactive. */
-    groupOf(session: SessionRef) {
-      const entry = index.get(session.id)
-      return entry ? entry.group : readGroup(synced(session)?.metadata)
-    },
+    unreadCount: () =>
+      index
+        .entries()
+        .filter(
+          (entry) =>
+            (showArchived() || !entry.archived) &&
+            (server.asking().has(entry.id) || (unread(entry) && !server.working().has(entry.id))),
+        ).length,
     open,
     newSession,
     renameSession,
@@ -411,18 +521,19 @@ export function createActions(ctx: Context, data: PanelData) {
     editGroup,
     deleteGroup,
 
-    /** Finished since last viewed, or marked unread here. Reactive. */
-    unread: (entry: SessionEntry) => isUnread(entry) || isMarkedUnread(entry.id),
+    unread,
     /** The session, root or subagent, or one of its subagents is working. Reactive. */
-    working: (sessionID: string) => data.working().has(sessionID),
+    working: (sessionID: string) => server.working().has(sessionID),
     /** At least one session is working, other than waiting for an answer. Reactive. */
-    anyWorking: () => [...data.working()].some((id) => !data.asking().has(id)),
+    anyWorking: () => [...server.working()].some((id) => !server.asking().has(id)),
     /** The session, root or subagent, or one of its subagents waits for an answer to a question. Reactive. */
-    asking: (sessionID: string) => data.asking().has(sessionID),
+    asking: (sessionID: string) => server.asking().has(sessionID),
     markUnread: (sessionID: string) => setMarked(sessionID, true),
     markRead,
+    /** Clears the user's unread mark, as opening the session does. */
+    clearMark: (sessionID: string) => setMarked(sessionID, false),
 
-    isCollapsed: (key: string) => prefs.value.collapsed.includes(key),
+    isCollapsed: (key: string) => prefs.collapsed().includes(key),
 
     toggleCollapsed(key: string) {
       prefs.update((draft) => {
@@ -431,20 +542,5 @@ export function createActions(ctx: Context, data: PanelData) {
         else draft.collapsed.push(key)
       })
     },
-
-    showArchived: () => prefs.value.showArchived,
-
-    toggleArchived() {
-      prefs.update((draft) => {
-        draft.showArchived = !draft.showArchived
-      })
-    },
-
-    /** Shows the panel in the current session's side region. */
-    showPanel() {
-      const session = ctx.sessions.current()
-      if (session) ctx.layout.open(panelKey, session)
-    },
   }
 }
-

@@ -21,7 +21,6 @@ export default Plugin.define({
 
     // `npm run demo` builds the panel with made-up sessions for screenshots; every other build leaves demo mode out.
     const data = __DEMO__ ? createDemoData(ctx) : createLiveData(ctx, ctx.stores.prefs)
-    const { index, subagents, settings } = data
     const actions = createActions(ctx, data)
     const SessionsView = createPanelView(ctx, data, actions, ctx.icons)
     const HeaderGroup = createHeaderGroup(ctx, actions)
@@ -39,7 +38,7 @@ export default Plugin.define({
       pinned: true,
       label: () => {
         // The tab strip shows the dot and spinner even while the panel has not been opened yet.
-        void index.ensure()
+        actions.ensure()
         return (
           <span class="sf-tab-label">
             Sessions
@@ -61,20 +60,18 @@ export default Plugin.define({
       width: 320,
       mobile: { title: "Sessions", order: 60, kind: "menu", icon: "folder" },
       list: () => [tab],
-      focus: () => {
-        index.refresh()
-        subagents.refresh()
-        settings.refresh()
-      },
+      focus: () => actions.refresh(),
       render: (props) => <SessionsView panel={props} />,
     })
 
     ctx.add(Slot, { at: "session.header", render: (input) => <HeaderGroup input={input} /> })
 
     const current = () => ctx.sessions.current()
+    /** The current session when it's a root session, with its server's actions. */
     const root = () => {
       const session = current()
-      return session && actions.isRoot(session) ? session : undefined
+      const server = session && actions.isRoot(session) ? actions.forSession(session) : undefined
+      return session && server ? { session, server } : undefined
     }
 
     ctx.add(
@@ -89,8 +86,8 @@ export default Plugin.define({
         slash: { name: "group", arguments: true },
         enabled: !!root(),
         run: (input) => {
-          const session = root()
-          if (session) void actions.moveWithPicker(session.id, input)
+          const found = root()
+          if (found) void found.server.moveWithPicker(found.session.id, input)
         },
       }),
     )
@@ -106,8 +103,8 @@ export default Plugin.define({
         keywords: "group archive",
         enabled: !!root(),
         run: () => {
-          const session = root()
-          if (session) void actions.fileAway(session.id)
+          const found = root()
+          if (found) void found.server.fileAway(found.session.id)
         },
       }),
     )
@@ -115,16 +112,16 @@ export default Plugin.define({
     ctx.add(
       Command,
       (): Command => {
-        const session = root()
+        const found = root()
         return {
           id: "remove",
           title: "Remove session from group",
           group: GROUP,
           section: "session",
           keywords: "group ungroup",
-          enabled: !!session && !!actions.groupOf(session),
+          enabled: !!found && !!actions.groupOf(found.session),
           run: () => {
-            if (session) void actions.move(session.id, undefined)
+            if (found) void found.server.move(found.session.id, undefined)
           },
         }
       },
@@ -135,7 +132,12 @@ export default Plugin.define({
       title: "New session group…",
       group: GROUP,
       keywords: "group create",
-      run: () => void actions.newGroup(),
+      // On the current session's server, else on the app's own.
+      run: () => {
+        const session = current()
+        const server = (session && actions.forSession(session)) || actions.servers()[0]
+        void server?.newGroup()
+      },
     })
 
     ctx.add(

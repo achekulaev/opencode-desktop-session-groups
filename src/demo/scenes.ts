@@ -1,10 +1,11 @@
-import type { DemoWorld, Scene } from "./scene"
+import type { DemoServer, DemoWorld, Scene } from "./scene"
 
 /**
  * The made-up groups and sessions demo mode shows. When the panel learns to show something new, show it here too.
- * Every title is unique, since scenes name sessions by title.
+ * Every title is unique, across servers too, since scenes name sessions by title.
  */
 const world: DemoWorld = {
+  name: "Alex's MacBook Pro",
   home: "/Users/alex",
   groups: [
     {
@@ -85,6 +86,47 @@ const world: DemoWorld = {
   ],
 }
 
+/** Another machine the app connects to over SSH, with groups of its own. One shares a name with a group on the Mac. */
+const devBox: DemoServer = {
+  name: "Linux dev box",
+  home: "/home/alex",
+  groups: [
+    { path: "Acme Store", directory: "~/acme-store", context: "The store's staging copy. Load tests run here, never on the Mac." },
+    { path: "Infra", directory: "~/infra" },
+  ],
+  sessions: [
+    { title: "Load-test the checkout API", group: "Acme Store", ago: "2m", state: "running" },
+    { title: "Profile slow search queries", group: "Acme Store", ago: "25m", state: "unread" },
+    { title: "Tune Postgres autovacuum", group: "Infra", ago: "6m", state: "asking" },
+    { title: "Rotate TLS certificates", group: "Infra", ago: "3h" },
+    { title: "Clean up old Docker images", ago: "1d", directory: "~" },
+  ],
+}
+
+/** A server whose connection dropped after its sessions loaded. */
+const oldLaptop: DemoServer = {
+  name: "Old laptop",
+  home: "/Users/alex",
+  groups: [{ path: "Side projects", directory: "~/side" }],
+  sessions: [
+    { title: "Port the blog to Astro", group: "Side projects", ago: "4d" },
+    { title: "Sort the downloads folder", ago: "1w", directory: "~/Downloads" },
+  ],
+  connected: false,
+}
+
+/** A server without the plugin: its groups come from its sessions alone. */
+const homeServer: DemoServer = {
+  name: "Home server",
+  home: "/home/alex",
+  groups: [],
+  sessions: [
+    { title: "Back up the photo library", group: "Chores", ago: "2d" },
+    { title: "Update Home Assistant", ago: "5h", directory: "~" },
+  ],
+  plugin: false,
+}
+
 /** The first scene is the one `npm run demo` starts with. */
 export const scenes: readonly Scene[] = [
   {
@@ -134,5 +176,22 @@ export const scenes: readonly Scene[] = [
     collapsed: ["Open source", "Research"],
     ungroupedCollapsed: true,
     showArchived: true,
+  },
+  {
+    id: "servers",
+    title: "Servers",
+    description: "A section for each server the app lists, each with its own groups",
+    world: { ...world, servers: [devBox] },
+    current: "Load-test the checkout API",
+    collapsed: ["Acme Store/Checkout", "Acme Store/Mobile app", "Open source", "Research"],
+    ungroupedCollapsed: true,
+  },
+  {
+    id: "server-states",
+    title: "Server states",
+    description: "A server whose connection dropped, and one without the plugin",
+    world: { ...world, servers: [devBox, oldLaptop, homeServer] },
+    current: "Weekly dependency updates",
+    collapsedServers: ["Alex's MacBook Pro", "Linux dev box"],
   },
 ]

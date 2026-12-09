@@ -71,12 +71,16 @@ const RETRY_DELAYS_MS = [100, 250, 500, 1000, 2000]
 const unavailable = (error: unknown) =>
   !!error && typeof error === "object" && (error as { type?: unknown }).type === "rpc.unavailable"
 
+/** The server answers, but the plugin's server part doesn't run there: the plugin isn't installed on that server. */
+export class ServerPartMissing extends Error {}
+
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
  * Runs the call again while the server part isn't running. The server stops a folder's services, plugins included,
  * after a while without use, and answers the call that starts them again before the plugin has loaded. Every method
- * here can safely run twice. Rejects with an `Error`, so callers can show its message.
+ * here can safely run twice. Rejects with an `Error`, so callers can show its message: a `ServerPartMissing` when the
+ * server part never answered.
  */
 async function retrying<T>(call: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
@@ -88,7 +92,8 @@ async function retrying<T>(call: () => Promise<T>): Promise<T> {
         await wait(delay)
         continue
       }
-      throw new Error(unavailable(error) ? "The plugin's server part is not running. Try again in a moment." : errorMessage(error))
+      if (unavailable(error)) throw new ServerPartMissing("The plugin's server part is not running. Try again in a moment.")
+      throw new Error(errorMessage(error))
     }
   }
 }

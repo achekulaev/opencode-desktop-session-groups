@@ -43,13 +43,25 @@ export interface DemoSession {
   readonly subagents?: readonly DemoSubagent[]
 }
 
-/** Made-up groups and sessions. */
-export interface DemoWorld {
-  /** The made-up user's home folder. */
+/** One server's made-up groups and sessions. */
+export interface DemoServer {
+  /** As the app's Settings lists the server. */
+  readonly name: string
+  /** The made-up user's home folder on the server. */
   readonly home: string
   /** Groups with a default folder or context, and empty ones. Groups that only hold sessions need no entry. */
   readonly groups: readonly DemoGroup[]
   readonly sessions: readonly DemoSession[]
+  /** False: the app lost its connection to the server after its sessions loaded. */
+  readonly connected?: false
+  /** False: the plugin isn't installed on the server, so it keeps no groups of its own. */
+  readonly plugin?: false
+}
+
+/** Made-up groups and sessions: the app's own server's, and other servers'. */
+export interface DemoWorld extends DemoServer {
+  /** Other servers the app lists. With any, the panel shows a section for each server. */
+  readonly servers?: readonly DemoServer[]
 }
 
 /** A world, and how the panel shows it for one screenshot. Sessions and subagents are named by their titles. */
@@ -61,9 +73,12 @@ export interface Scene {
   readonly world: DemoWorld
   /** The session or subagent you're reading, which the panel highlights. */
   readonly current: string
-  /** Groups shown collapsed, by path. */
+  /** Groups shown collapsed, by path, on every server that has them. */
   readonly collapsed?: readonly string[]
+  /** Collapses the Ungrouped section of every server. */
   readonly ungroupedCollapsed?: boolean
+  /** Server sections shown collapsed, by server name. */
+  readonly collapsedServers?: readonly string[]
   /** Sessions and subagents whose subagents show. */
   readonly expanded?: readonly string[]
   readonly showArchived?: boolean
@@ -88,14 +103,24 @@ export function sceneProblems(scene: Scene): string[] {
     if (subagents?.length) parents.add(title)
     subagents?.forEach((subagent) => visit(subagent.title, subagent.subagents))
   }
-  scene.world.sessions.forEach((session) => visit(session.title, session.subagents))
-  const groups = withAncestors([
-    ...scene.world.groups.map((group) => group.path),
-    ...scene.world.sessions.flatMap((session) => (session.group ? [session.group] : [])),
-  ])
+  const servers = [scene.world, ...(scene.world.servers ?? [])]
+  const names = new Set<string>()
+  for (const server of servers) {
+    if (names.has(server.name)) problems.push(`two servers are named "${server.name}"`)
+    names.add(server.name)
+    server.sessions.forEach((session) => visit(session.title, session.subagents))
+  }
+  const groups = withAncestors(
+    servers.flatMap((server) => [
+      ...server.groups.map((group) => group.path),
+      ...server.sessions.flatMap((session) => (session.group ? [session.group] : [])),
+    ]),
+  )
   if (!titles.has(scene.current)) problems.push(`current: no session is titled "${scene.current}"`)
   for (const title of scene.expanded ?? [])
     if (!parents.has(title)) problems.push(`expanded: no session titled "${title}" has subagents`)
   for (const path of scene.collapsed ?? []) if (!groups.has(path)) problems.push(`collapsed: there is no group ${path}`)
+  for (const name of scene.collapsedServers ?? [])
+    if (!names.has(name)) problems.push(`collapsedServers: no server is named "${name}"`)
   return problems.map((problem) => `${scene.id}: ${problem}`)
 }

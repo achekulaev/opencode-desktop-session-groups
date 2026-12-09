@@ -1,9 +1,9 @@
-import { createEffect, createMemo, untrack } from "solid-js"
+import { createEffect, createMemo, createRoot, onCleanup, untrack } from "solid-js"
 import type { SessionInfo } from "@opencode/client"
 import type { Context, ServerRef } from "@opencode/plugin/gui"
 import { writeGroup, type SessionEntry } from "./groups"
-import type { PrefsStore } from "./prefs"
-import { builtinServer, createSessionIndex, type SessionIndex } from "./sessions"
+import { serverPrefs, type PrefsStore, type ServerPrefs } from "./prefs"
+import { createSessionIndex, type SessionIndex } from "./sessions"
 import { createGroupSettings, type GroupSettings } from "./settings"
 import { createSubagentIndex, type SubagentIndex } from "./subagents"
 
@@ -21,59 +21,128 @@ export interface SessionWriter {
   create(input: { directory: string; group?: string; model?: SessionEntry["model"] }): Promise<string>
 }
 
+/** A session on a server. */
+export interface SessionKey {
+  readonly server: string
+  readonly id: string
+}
+
 /** Demo mode only: what stands in for the session you're reading, opening a session and the search field. */
 export interface DemoHooks {
   /** The session the panel highlights as the one you're reading. Reactive. */
-  readonly current: () => string
+  readonly current: () => SessionKey | undefined
   /** What a click on a session does instead of opening its tab. */
-  readonly open: (sessionID: string) => void
+  readonly open: (session: SessionKey) => void
   /** What the scene types into the search field. Reactive. */
   readonly query: () => string
 }
 
-/** Where the panel's sessions, groups and prefs come from, and where its changes go. */
-export interface PanelData {
+/** One server's sessions, groups and prefs, and where the panel's changes to them go. */
+export interface ServerData {
+  /** The server's `ServerRef.id`. */
+  readonly id: string
+  /** The app's own server. */
+  readonly builtin: boolean
+  /** As the app's Settings lists it. Reactive. */
+  readonly name: () => string
+  /** Its paths are this machine's paths, so the folder picker can choose its folders. Reactive. */
+  readonly local: () => boolean
+  /** Its event connection is up. Reactive. */
+  readonly connected: () => boolean
   readonly index: SessionIndex
   readonly subagents: SubagentIndex
   readonly settings: GroupSettings
-  readonly prefs: PrefsStore
+  /** Its collapsed groups and unread marks. */
+  readonly prefs: ServerPrefs
   readonly writer: SessionWriter
   /** Sessions that are running, or whose subagents are. Reactive. */
   readonly working: () => ReadonlySet<string>
   /** Sessions waiting for the user to answer a question, or whose subagents are. Reactive. */
   readonly asking: () => ReadonlySet<string>
+}
+
+/** Where the panel's servers come from, and the prefs they share. */
+export interface PanelData {
+  /** The servers the app lists, the app's own first. Reactive. */
+  readonly servers: () => readonly ServerData[]
+  readonly prefs: PrefsStore
   readonly demo?: DemoHooks
 }
 
-/** The app's own server's sessions and the plugin's server part's groups. */
+/** The sessions and groups of every server the app lists, each loaded the first time the panel needs it. */
 export function createLiveData(ctx: Context, prefs: PrefsStore): PanelData {
-  const index = createSessionIndex(ctx)
+  const known = new Map<string, { data: ServerData; dispose: () => void }>()
+  onCleanup(() => known.forEach((entry) => entry.dispose()))
+
+  const servers = createMemo(() => {
+    const refs = ctx.servers.list().flatMap((id) => {
+      const ref = ctx.servers.get(id)
+      return ref ? [ref] : []
+    })
+    const listed = new Set(refs.map((ref) => ref.id))
+    for (const [id, entry] of known)
+      if (!listed.has(id)) {
+        entry.dispose()
+        known.delete(id)
+      }
+    const ordered = [...refs.filter((ref) => ref.builtin), ...refs.filter((ref) => !ref.builtin)]
+    return ordered.map((ref) => {
+      let entry = known.get(ref.id)
+      if (!entry) {
+        const builtin = ref.builtin
+        entry = untrack(() => createRoot((dispose) => ({ data: createServerData(ctx, prefs, ref.id, builtin), dispose })))
+        known.set(ref.id, entry)
+      }
+      return entry.data
+    })
+  })
+
+  return { servers, prefs }
+}
+
+function createServerData(ctx: Context, prefs: PrefsStore, id: string, builtin: boolean): ServerData {
+  const ref = () => ctx.servers.get(id)
+  const live = () => {
+    const server = ref()
+    return server?.connected ? server : undefined
+  }
+  const client = () => {
+    const server = live()
+    if (!server) throw new Error(`${ref()?.name ?? "The server"} is not connected.`)
+    return server.client
+  }
+  const index = createSessionIndex(live, ctx.signal)
   return {
+    id,
+    builtin,
+    name: () => ref()?.name ?? id,
+    local: () => !!ref()?.local,
+    connected: () => !!ref()?.connected,
     index,
-    subagents: createSubagentIndex(ctx, index),
-    settings: createGroupSettings(ctx, prefs),
-    prefs,
-    working: createWorkingSessions(ctx),
-    asking: createAskingSessions(ctx, index),
+    subagents: createSubagentIndex(live, index),
+    settings: createGroupSettings(live, { builtin, prefs }),
+    prefs: serverPrefs(prefs, id, builtin),
+    working: createWorkingSessions(ref),
+    asking: createAskingSessions(ref, index),
     writer: {
       async setGroup(sessionID, group) {
-        const info = await ctx.client.session.get({ sessionID })
-        await ctx.client.session.update({ sessionID, metadata: writeGroup(info.metadata, group) })
+        const info = await client().session.get({ sessionID })
+        await client().session.update({ sessionID, metadata: writeGroup(info.metadata, group) })
       },
       async rename(sessionID, title) {
-        await ctx.client.session.update({ sessionID, title })
+        await client().session.update({ sessionID, title })
       },
       async setArchived(sessionID, archived) {
-        await ctx.client.session.update({ sessionID, archived })
+        await client().session.update({ sessionID, archived })
       },
       async view(sessionID, idle) {
-        await ctx.client.session.view({ sessionID, idle })
+        await client().session.view({ sessionID, idle })
       },
       async remove(sessionID) {
-        await ctx.client.session.remove({ sessionID })
+        await client().session.remove({ sessionID })
       },
       async create({ directory, group, model }) {
-        const created = await ctx.client.session.create({
+        const created = await client().session.create({
           location: { directory },
           ...(model ? { model } : {}),
           ...(group ? { metadata: writeGroup(undefined, group) } : {}),
@@ -99,9 +168,9 @@ function withParents(data: ServerRef["data"], ids: Iterable<string>) {
  * Sessions that are running, or whose subagents are, as the app's sidebar decides it for root sessions: a running
  * session and every session above it, up to its root. Reactive.
  */
-function createWorkingSessions(ctx: Context) {
+function createWorkingSessions(server: () => ServerRef | undefined) {
   return createMemo(() => {
-    const data = builtinServer(ctx)?.data
+    const data = server()?.data
     if (!data) return new Set<string>()
     const busy = (id: string) =>
       data.session.status(id) === "running" || data.session.pending.list(id).some((item) => item.type !== "synthetic")
@@ -116,18 +185,18 @@ const QUESTION_KINDS = new Set(["question", "mcp-elicitation", "websearch.provid
 /**
  * Sessions with a question waiting for the user's answer, and every session above them, up to their root. Reactive.
  */
-function createAskingSessions(ctx: Context, index: SessionIndex) {
+function createAskingSessions(server: () => ServerRef | undefined, index: SessionIndex) {
   // The app reads the questions of open tabs only, and hears of new ones as they're asked. A running session may have
   // asked before this window connected, so the panel reads its questions too, and a reconnect reads them again.
   createEffect(() => {
-    const server = builtinServer(ctx)
-    if (!server?.connected || index.state.status === "idle") return
-    const { form } = server.data.session
-    const ids = new Set([...server.data.session.active(), ...form.sessions()])
+    const ref = server()
+    if (!ref?.connected || index.state.status === "idle") return
+    const { form } = ref.data.session
+    const ids = new Set([...ref.data.session.active(), ...form.sessions()])
     untrack(() => ids.forEach((id) => void form.sync(id).catch(() => {})))
   })
   return createMemo(() => {
-    const data = builtinServer(ctx)?.data
+    const data = server()?.data
     if (!data) return new Set<string>()
     const { form } = data.session
     return withParents(

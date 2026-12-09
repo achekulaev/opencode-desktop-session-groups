@@ -1,7 +1,7 @@
 import { createSignal, onCleanup } from "solid-js"
 import { createStore, produce, reconcile } from "solid-js/store"
 import type { SessionInfo } from "@opencode/client"
-import { createKeyed, type Context, type ServerRef } from "@opencode/plugin/gui"
+import { createKeyed, type ServerRef } from "@opencode/plugin/gui"
 import { activityTime, errorMessage, readGroup, type SessionEntry } from "./groups"
 
 const PAGE_SIZE = 200
@@ -11,14 +11,8 @@ type Status = "idle" | "loading" | "ready" | "error"
 
 export type SessionIndex = ReturnType<typeof createSessionIndex>
 
-/** The app's own server: the one whose sessions the sidebar lists and that runs this plugin. */
-export function builtinServer(ctx: Context): ServerRef | undefined {
-  for (const id of ctx.servers.list()) {
-    const server = ctx.servers.get(id)
-    if (server?.builtin) return server
-  }
-  return ctx.servers.get("sidecar")
-}
+/** The server while its event connection is up; undefined otherwise. Reactive. */
+export type ServerSource = () => ServerRef | undefined
 
 function toEntry(info: SessionInfo): SessionEntry {
   return {
@@ -42,10 +36,11 @@ export const latest = (a: number | undefined, b: number | undefined) =>
   a === undefined ? b : b === undefined ? a : Math.max(a, b)
 
 /**
- * Every root session of the app's own server, archived ones included, kept current from the server's events. It
- * loads the first time something asks for it, so windows that never show the panel make no requests.
+ * Every root session of one server, archived ones included, kept current from the server's events and loaded again
+ * each time its connection comes back. It loads the first time something asks for it, so windows that never show the
+ * panel make no requests.
  */
-export function createSessionIndex(ctx: Context) {
+export function createSessionIndex(server: ServerSource, signal: AbortSignal) {
   const [state, setState] = createStore<{
     byId: Record<string, SessionEntry>
     status: Status
@@ -120,7 +115,7 @@ export function createSessionIndex(ctx: Context) {
   const remove = (id: string) => setState(produce((draft) => void delete draft.byId[id]))
 
   createKeyed(
-    () => wanted() && builtinServer(ctx),
+    () => wanted() && server(),
     (server) => {
       const controller = new AbortController()
       const refresh = (id: string) => void refreshOne(server, id)
@@ -177,8 +172,8 @@ export function createSessionIndex(ctx: Context) {
     /** Loads every session again, e.g. to pick up activity that changed their order. */
     refresh() {
       if (!wanted()) return void setWanted(true)
-      const server = builtinServer(ctx)
-      if (server && !state.refreshing && state.status !== "loading") void load(server, ctx.signal)
+      const current = server()
+      if (current && !state.refreshing && state.status !== "loading") void load(current, signal)
     },
   }
 }

@@ -389,6 +389,34 @@
   margin-top: 6px;
 }
 
+/* A server's section, while the panel lists more than one server. Its groups sit at the same depth as its name, so
+   the section's top border, not an indent, sets it apart from the one above. */
+.sf-server + .sf-server {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--v2-border-border-weak, rgba(127, 127, 127, 0.18));
+}
+
+.sf-server-row .sf-label {
+  font-weight: var(--font-weight-bold, 600);
+}
+
+.sf-offline {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A line about the server's section itself, such as the plugin missing there. */
+.sf-note {
+  padding: 4px 8px 6px 26px;
+  color: var(--v2-text-text-faint, inherit);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .sf-empty {
   padding: 12px 8px;
   color: var(--v2-text-text-muted, inherit);
