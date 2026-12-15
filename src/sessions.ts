@@ -14,6 +14,14 @@ export type SessionIndex = ReturnType<typeof createSessionIndex>
 /** The server while its event connection is up; undefined otherwise. Reactive. */
 export type ServerSource = () => ServerRef | undefined
 
+/** The session never ran and holds no history: not a fork, no tokens used, as one the user just created. */
+const neverRan = (info: SessionInfo) =>
+  info.time.busy === undefined &&
+  info.time.idle === undefined &&
+  !info.fork &&
+  info.tokens.input === 0 &&
+  info.tokens.output === 0
+
 function toEntry(info: SessionInfo): SessionEntry {
   return {
     id: info.id,
@@ -24,6 +32,7 @@ function toEntry(info: SessionInfo): SessionEntry {
     idle: info.time.idle,
     viewed: info.time.viewed,
     failed: info.outcome === "failed",
+    empty: neverRan(info),
     model: info.model
       ? { providerID: info.model.providerID, id: info.model.id, ...(info.model.variant ? { variant: info.model.variant } : {}) }
       : undefined,
@@ -92,6 +101,7 @@ export function createSessionIndex(server: ServerSource, signal: AbortSignal) {
             idle: latest(known.idle, next.idle),
             viewed: latest(known.viewed, next.viewed),
             updated: Math.max(known.updated, next.updated),
+            empty: known.empty && next.empty,
           }
         : next
       setState(produce((draft) => void (draft.byId[info.id] = merged)))
@@ -110,6 +120,11 @@ export function createSessionIndex(server: ServerSource, signal: AbortSignal) {
     const entry = state.byId[id]
     if (!entry) return
     patch(id, { idle: Math.max(at, (entry.idle ?? at - 1) + 1), failed, updated: Math.max(entry.updated, at) })
+  }
+
+  /** Something happened in the session, so it's not empty anymore. */
+  const used = (id: string) => {
+    if (state.byId[id]?.empty) patch(id, { empty: false })
   }
 
   const remove = (id: string) => setState(produce((draft) => void delete draft.byId[id]))
@@ -131,10 +146,15 @@ export function createSessionIndex(server: ServerSource, signal: AbortSignal) {
         server.data.on("session.unarchived", (event) => patch(event.data.sessionID, { archived: undefined })),
         server.data.on("session.moved", (event) => patch(event.data.sessionID, { directory: event.data.location.directory })),
         server.data.on("session.deleted", (event) => remove(event.data.sessionID)),
+        // These add to a session without starting a run.
+        server.data.on("session.shell.started", (event) => used(event.data.sessionID)),
+        server.data.on("session.synthetic", (event) => used(event.data.sessionID)),
+        server.data.on("session.skill.activated", (event) => used(event.data.sessionID)),
+        server.data.on("session.inbox.enqueued", (event) => used(event.data.sessionID)),
         // Unread: the session went idle after the user last viewed it.
         server.data.on("session.execution.started", (event) => {
           const entry = state.byId[event.data.sessionID]
-          if (entry) patch(event.data.sessionID, { updated: Math.max(entry.updated, event.created) })
+          if (entry) patch(event.data.sessionID, { updated: Math.max(entry.updated, event.created), empty: false })
         }),
         server.data.on("session.execution.succeeded", (event) => finished(event.data.sessionID, event.created, false)),
         server.data.on("session.execution.failed", (event) => finished(event.data.sessionID, event.created, true)),

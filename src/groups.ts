@@ -18,6 +18,8 @@ export interface SessionEntry {
   readonly viewed?: number
   /** The last run failed. */
   readonly failed?: boolean
+  /** Nothing happened in it yet: it never ran, and it's not a fork of another session. */
+  readonly empty?: boolean
   /** The model the session last used. */
   readonly model?: { readonly providerID: string; readonly id: string; readonly variant?: string }
   readonly group?: string

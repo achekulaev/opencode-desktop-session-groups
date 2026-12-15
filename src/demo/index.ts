@@ -101,7 +101,7 @@ export function createDemoData(ctx: Context): PanelData {
         : resolveFolder(defaults, session.group, home).directory
       // Unread: it went idle after you last viewed it. A running session was read before its run started.
       const busy = state === "running" || state === "asking"
-      const idle = busy ? updated - HOUR : updated
+      const idle = state === "new" ? undefined : busy ? updated - HOUR : updated
       roots[sessionID] = {
         id: sessionID,
         title: session.title,
@@ -110,6 +110,7 @@ export function createDemoData(ctx: Context): PanelData {
         idle,
         viewed: state === "unread" || state === "failed" ? undefined : idle,
         failed: state === "failed",
+        empty: state === "new",
         archived: session.archived ? updated : undefined,
         group: session.group,
       }
@@ -225,7 +226,14 @@ export function createDemoData(ctx: Context): PanelData {
       remove: done,
       async create({ directory, group }) {
         const sessionID = `demo_new_${++count.value}`
-        setSessions("byId", sessionID, { id: sessionID, title: "Untitled session", directory, updated: Date.now(), group })
+        setSessions("byId", sessionID, {
+          id: sessionID,
+          title: "Untitled session",
+          directory,
+          updated: Date.now(),
+          empty: true,
+          group,
+        })
         return sessionID
       },
     }
@@ -243,6 +251,8 @@ export function createDemoData(ctx: Context): PanelData {
       writer,
       working: () => (connected ? running : new Set()),
       asking: () => (connected ? waiting : new Set()),
+      // Only a `new` session or one made in the demo is empty, and nothing happens in either.
+      hasContent: async () => false,
     }
     return { data, ids }
   }

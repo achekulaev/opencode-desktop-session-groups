@@ -10,8 +10,9 @@ export type Ago = "now" | `${number}${"m" | "h" | "d" | "w"}`
  * - `failed`: unread, and its last run failed. A red dot.
  * - `running`: it's working now. A spinner, and a shimmering title.
  * - `asking`: it's waiting for your answer to a question. A question mark, and a bold title.
+ * - `new`: it never ran. Its menu offers Delete instead of Archive.
  */
-export type DemoState = "read" | "unread" | "failed" | "running" | "asking"
+export type DemoState = "read" | "unread" | "failed" | "running" | "asking" | "new"
 
 export interface DemoGroup {
   readonly path: string

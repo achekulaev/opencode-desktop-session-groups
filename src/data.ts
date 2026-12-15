@@ -59,6 +59,8 @@ export interface ServerData {
   readonly working: () => ReadonlySet<string>
   /** Sessions waiting for the user to answer a question, or whose subagents are. Reactive. */
   readonly asking: () => ReadonlySet<string>
+  /** Something was said or done in the session, beyond picking its agent, model or folder. */
+  hasContent(sessionID: string): Promise<boolean>
 }
 
 /** Where the panel's servers come from, and the prefs they share. */
@@ -68,6 +70,11 @@ export interface PanelData {
   readonly prefs: PrefsStore
   readonly demo?: DemoHooks
 }
+
+/** Messages a session can hold before anything is said in it: what the user picked for it. */
+const SETUP_MESSAGES = new Set(["agent-switched", "model-switched", "location-switched"])
+/** A session with more messages than this holds content. */
+const CONTENT_PAGE = 20
 
 /** The sessions and groups of every server the app lists, each loaded the first time the panel needs it. */
 export function createLiveData(ctx: Context, prefs: PrefsStore): PanelData {
@@ -124,6 +131,10 @@ function createServerData(ctx: Context, prefs: PrefsStore, id: string, builtin: 
     prefs: serverPrefs(prefs, id, builtin),
     working: createWorkingSessions(ref),
     asking: createAskingSessions(ref, index),
+    async hasContent(sessionID) {
+      const page = await client().message.list({ sessionID, limit: CONTENT_PAGE })
+      return !!page.cursor.next || page.data.some((message) => !SETUP_MESSAGES.has(message.type))
+    },
     writer: {
       async setGroup(sessionID, group) {
         const info = await client().session.get({ sessionID })

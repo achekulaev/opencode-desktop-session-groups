@@ -412,16 +412,23 @@ function createServerActions(shared: Shared, server: ServerData) {
     }
   }
 
-  /** Deletes the session for good, with its subagent sessions, after the user confirms. */
+  /**
+   * Deletes the session for good, with its subagent sessions. An empty one goes at once; any other after the user
+   * confirms.
+   */
   async function deleteSession(sessionID: string) {
-    const title = index.get(sessionID)?.title ?? "this session"
-    const ok = await ctx.dialogs.confirm({
-      title: `Delete "${title}"?`,
-      description: "The session, its messages and its subagent sessions are deleted for good. This can't be undone.",
-      confirm: "Delete session",
-      danger: true,
-    })
-    if (!ok) return
+    const entry = index.get(sessionID)
+    // The server has the last word: a session can hold messages without a run, such as a shell command's.
+    const empty = !!entry?.empty && !(await server.hasContent(sessionID).catch(() => true))
+    if (!empty) {
+      const ok = await ctx.dialogs.confirm({
+        title: `Delete "${entry?.title ?? "this session"}"?`,
+        description: "The session, its messages and its subagent sessions are deleted for good. This can't be undone.",
+        confirm: "Delete session",
+        danger: true,
+      })
+      if (!ok) return
+    }
     try {
       await writer.remove(sessionID)
       closeTab(sessionID)

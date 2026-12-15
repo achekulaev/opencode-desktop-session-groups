@@ -111,6 +111,8 @@ section still lists its sessions in their groups, but it can't create groups or 
 - **Archive:** **Archive** in a session's `⋯` menu takes it out of OpenCode's sidebar and keeps it in its group.
   The archive button at the top of the panel shows or hides archived sessions. An archived session's menu also has
   **Delete…**, which deletes it with its messages and subagent sessions for good, after you confirm.
+- **Delete a new session:** a session you haven't sent anything in yet has **Delete** in its `⋯` menu instead of
+  **Archive**. It deletes the session right away, with no confirmation, because there's nothing in it to lose.
 - **Rename:** **Rename…** in a session's `⋯` menu.
 - **Unread:** **Mark as unread** in a session's menu adds the unread dot, and opening the session clears it. These
   marks belong to the panel: OpenCode's sidebar, tabs and its own **Mark as unread** don't share them. **Mark as

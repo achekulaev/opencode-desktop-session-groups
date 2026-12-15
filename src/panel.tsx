@@ -339,12 +339,15 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
             ? [
                 { label: "Restore from archive", icon: "outline-undo" as const, onSelect: () => void server.setArchived(id(), false) },
                 { type: "separator" as const },
-                { label: "Delete…", icon: "trash" as const, onSelect: () => void server.deleteSession(id()) },
+                { label: rowProps.entry.empty ? "Delete" : "Delete…", icon: "trash" as const, onSelect: () => void server.deleteSession(id()) },
               ]
-            : [
-                { label: "Archive", icon: "archive" as const, onSelect: () => void server.setArchived(id(), true) },
-                { label: "File away in group…", icon: "archive" as const, onSelect: () => void server.fileAway(id()) },
-              ]),
+            : rowProps.entry.empty
+              ? // Nothing to keep in a session that never ran, so there's no archiving it.
+                [{ label: "Delete", icon: "trash" as const, onSelect: () => void server.deleteSession(id()) }]
+              : [
+                  { label: "Archive", icon: "archive" as const, onSelect: () => void server.setArchived(id(), true) },
+                  { label: "File away in group…", icon: "archive" as const, onSelect: () => void server.fileAway(id()) },
+                ]),
         ]
         let row: HTMLDivElement | undefined
         revealRow(() => rowKey(id()), () => row)
