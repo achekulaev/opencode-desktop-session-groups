@@ -19,6 +19,8 @@ export interface DemoGroup {
   /** Where its new sessions start; `~` is the world's home folder. */
   readonly directory?: string
   readonly context?: string
+  /** Archived with its subgroups; give its sessions `archived` too. */
+  readonly archived?: boolean
 }
 
 export interface DemoSubagent {

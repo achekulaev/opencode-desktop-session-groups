@@ -1,6 +1,6 @@
 import type { OpenCodeClient } from "@opencode/client"
 import { Rpc } from "@opencode/plugin/rpc"
-import { errorMessage } from "./groups"
+import { errorMessage, type ArchiveChanges } from "./groups"
 
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({
   type: "object",
@@ -9,7 +9,12 @@ const object = (properties: Record<string, unknown>, required: string[] = []) =>
   additionalProperties: false,
 })
 
-const groupShape = object({ path: { type: "string" }, directory: { type: "string" }, context: { type: "string" } }, ["path"])
+const groupShape = object(
+  { path: { type: "string" }, directory: { type: "string" }, context: { type: "string" }, archived: { type: "number" } },
+  ["path"],
+)
+
+const paths = { type: "array", items: { type: "string" } }
 
 /** What the server part keeps about each group, and the methods the desktop part edits it with. */
 export const SessionGroups = Rpc.define({
@@ -39,7 +44,11 @@ export const SessionGroups = Rpc.define({
       output: object({}),
     },
     import: {
-      input: object({ paths: { type: "array", items: { type: "string" } } }, ["paths"]),
+      input: object({ paths }, ["paths"]),
+      output: object({}),
+    },
+    archive: {
+      input: object({ archive: paths, restore: paths }, ["archive", "restore"]),
       output: object({}),
     },
   },
@@ -51,12 +60,14 @@ export const SessionGroups = Rpc.define({
 /**
  * A group as the server part keeps it. A group with no `directory` inherits its parent's default folder. Its
  * `context` goes to the model with every request in its sessions, and in its subgroups' sessions, after the context
- * of its parent groups.
+ * of its parent groups. An `archived` group and its subgroups are hidden, as archived sessions are.
  */
 export interface GroupDefinition {
   readonly path: string
   readonly directory?: string
   readonly context?: string
+  /** When the group was archived. */
+  readonly archived?: number
 }
 
 export interface GroupList {
@@ -108,6 +119,8 @@ export function groupsApi(client: OpenCodeClient) {
     rename: (from: string, to: string) => retrying(async () => void (await rpc.rename({ from, to }))),
     remove: (path: string) => retrying(async () => void (await rpc.remove({ path }))),
     import: (paths: readonly string[]) => retrying(async () => void (await rpc.import({ paths: [...paths] }))),
+    archive: (changes: ArchiveChanges) =>
+      retrying(async () => void (await rpc.archive({ archive: [...changes.archive], restore: [...changes.restore] }))),
     onChanged: (handler: () => void) => rpc.events.on("changed", () => handler()),
   }
 }

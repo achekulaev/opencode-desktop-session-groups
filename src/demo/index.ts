@@ -57,6 +57,7 @@ export function createDemoData(ctx: Context): PanelData {
           path: group.path,
           ...(group.directory ? { directory: expandHome(group.directory, home) } : {}),
           ...(group.context ? { context: group.context } : {}),
+          ...(group.archived ? { archived: now } : {}),
         }))
       : []
     const defaults = new Map(definitions.flatMap((group) => (group.directory ? [[group.path, group.directory] as const] : [])))
@@ -167,10 +168,12 @@ export function createDemoData(ctx: Context): PanelData {
     const api: ReturnType<GroupSettings["api"]> = {
       list: async () => ({ groups: groups.list, home }),
       async save(path, directory, context) {
+        const archived = groups.list.find((item) => item.path === path)?.archived
         const group: GroupDefinition = {
           path,
           ...(directory?.trim() ? { directory: expandHome(directory.trim(), home) } : {}),
           ...(context?.trim() ? { context: context.trim() } : {}),
+          ...(archived ? { archived } : {}),
         }
         setGroups("list", (list) => [...list.filter((item) => item.path !== path), group])
         return group
@@ -198,6 +201,20 @@ export function createDemoData(ctx: Context): PanelData {
           ...paths.filter((path) => !list.some((item) => item.path === path)).map((path) => ({ path })),
         ])
       },
+      async archive({ archive, restore }) {
+        const at = Date.now()
+        setGroups("list", (list) => {
+          const next = list.map((item) => {
+            if (restore.includes(item.path)) {
+              const { archived: _, ...rest } = item
+              return rest
+            }
+            return archive.includes(item.path) && !item.archived ? { ...item, archived: at } : item
+          })
+          const added = archive.filter((path) => !list.some((item) => item.path === path)).map((path) => ({ path, archived: at }))
+          return [...next, ...added]
+        })
+      },
       onChanged: () => () => {},
     }
 
@@ -210,6 +227,7 @@ export function createDemoData(ctx: Context): PanelData {
       contexts: createMemo(
         () => new Map(groups.list.flatMap((group) => (group.context ? [[group.path, group.context] as const] : []))),
       ),
+      archived: createMemo(() => new Set(groups.list.flatMap((group) => (group.archived ? [group.path] : [])))),
       home: () => (plugin ? home : undefined),
       missing: () => !plugin,
       ensure: () => Promise.resolve(),

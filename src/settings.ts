@@ -87,6 +87,8 @@ export function createGroupSettings(server: ServerSource, options: { readonly bu
     () => new Map(state.groups.flatMap((group) => (group.context ? [[group.path, group.context] as const] : []))),
   )
 
+  const archived = createMemo(() => new Set(state.groups.flatMap((group) => (group.archived ? [group.path] : []))))
+
   return {
     api,
     /** Every group the server keeps, empty ones included. Reactive. */
@@ -95,6 +97,8 @@ export function createGroupSettings(server: ServerSource, options: { readonly bu
     defaults,
     /** Each group's own context, by path. Reactive. */
     contexts,
+    /** The groups archived themselves; their subgroups are archived with them. Reactive. */
+    archived,
     /** The home folder of the user running OpenCode on the server; undefined until loaded. Reactive. */
     home: () => state.home,
     /** The server doesn't run the plugin's server part, so it keeps no groups of its own. Reactive. */

@@ -247,7 +247,10 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
                 matches().has(entry.id)
               : actions.showArchived() || !entry.archived,
           )
-        return buildTree(server.knownGroups(), sessions, q ? { prune: true, keep: (path) => groupMatches(nameOf(path)), rank } : { rank })
+        // An archived group still shows while it holds a session that isn't archived, such as one restored in the app.
+        const groups =
+          q || actions.showArchived() ? server.knownGroups() : server.knownGroups().filter((path) => !server.isGroupArchived(path))
+        return buildTree(groups, sessions, q ? { prune: true, keep: (path) => groupMatches(nameOf(path)), rank } : { rank })
       })
 
       const empty = () => tree().roots.length === 0 && tree().ungrouped.length === 0
@@ -277,13 +280,17 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
         }
       })
 
-      /** A group's tooltip: its path, and where its new sessions start. */
+      /** A group's tooltip: its path, whether it's archived, and where its new sessions start. */
       const groupHint = (path: string) => {
+        const lines = [displayPath(path)]
+        if (server.isGroupArchived(path)) lines.push("Archived")
         const folder = server.folderFor(path)
-        if (!folder) return displayPath(path)
-        const where = shortFolder(folder.directory, server.home())
-        const source = folder.from === path ? "" : folder.from ? ` (from ${nameOf(folder.from)})` : " (home folder)"
-        return `${displayPath(path)}\nNew sessions start in ${where}${source}`
+        if (folder) {
+          const where = shortFolder(folder.directory, server.home())
+          const source = folder.from === path ? "" : folder.from ? ` (from ${nameOf(folder.from)})` : " (home folder)"
+          lines.push(`New sessions start in ${where}${source}`)
+        }
+        return lines.join("\n")
       }
 
       // Sessions drag onto groups, or onto Ungrouped to leave their group, on their own server only. A drag from
@@ -490,12 +497,16 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
         const asking = createMemo(() => (open() ? ownAsking(rowProps.node) : anyAsking(rowProps.node)))
         // A collapsed group hides its rows, so its count shows when anything inside is unread.
         const hiddenUnread = createMemo(() => !open() && anyUnread(rowProps.node))
+        const archived = () => server.isGroupArchived(path())
         const items = (): UiMenuEntry[] => [
           { label: "New session", icon: "new-session", onSelect: () => void server.newSession(path()) },
           { type: "separator" },
           { label: "New subgroup…", icon: "folder-add-left", onSelect: () => void server.newGroup(path()) },
           { label: "Edit group…", icon: "edit", onSelect: () => void server.editGroup(path()) },
           { type: "separator" },
+          archived()
+            ? { label: "Restore group", icon: "outline-undo", onSelect: () => void server.restoreGroup(path()) }
+            : { label: "Archive group", icon: "archive", onSelect: () => void server.archiveGroup(path()) },
           { label: "Delete group…", icon: "trash", onSelect: () => void server.deleteGroup(path()) },
         ]
         let row: HTMLDivElement | undefined
@@ -506,6 +517,7 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
               class="sf-row sf-group"
               style={{ "--sf-depth": String(rowProps.depth) }}
               data-drop={flag(dropping(path()))}
+              data-archived={flag(archived())}
               data-working={flag(!open() && working() && !asking())}
               {...dropZone(path())}
               onContextMenu={(event) => openRowMenu(event, row)}
@@ -744,10 +756,10 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
           <ui.Tooltip value={actions.multiple() && target() ? `New group on ${target()!.name()}` : "New group"}>
             <ui.IconButton icon="folder-add-left" label="New group" variant="ghost" onClick={() => void target()?.newGroup()} />
           </ui.Tooltip>
-          <ui.Tooltip value={actions.showArchived() ? "Hide archived sessions" : "Show archived sessions"}>
+          <ui.Tooltip value={actions.showArchived() ? "Hide archived sessions and groups" : "Show archived sessions and groups"}>
             <ui.IconButton
               icon="archive"
-              label="Show archived sessions"
+              label="Show archived sessions and groups"
               variant="ghost"
               pressed={actions.showArchived()}
               onClick={() => actions.toggleArchived()}

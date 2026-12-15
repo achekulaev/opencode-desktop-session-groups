@@ -14,6 +14,7 @@ const world: DemoWorld = {
       context: "Acme's online store: a TypeScript monorepo. Use pnpm, and run the tests with pnpm test.",
     },
     { path: "Acme Store/Mobile app", directory: "~/code/acme-mobile" },
+    { path: "Acme Store/Holiday sale", archived: true },
     { path: "Open source", directory: "~/oss/quickparse" },
   ],
   sessions: [
@@ -58,6 +59,9 @@ const world: DemoWorld = {
     { title: "Move CI to GitHub Actions", group: "Acme Store", ago: "35m", state: "failed" },
     { title: "Write release notes for 2.3", group: "Acme Store", ago: "3d" },
     { title: "Plan the Q3 roadmap", group: "Acme Store", ago: "5w", archived: true },
+
+    { title: "Holiday banner on the home page", group: "Acme Store/Holiday sale", ago: "6w", archived: true },
+    { title: "Gift card checkout", group: "Acme Store/Holiday sale", ago: "7w", archived: true },
 
     { title: "Triage new issues", group: "Open source", ago: "1h", state: "unread" },
     {
@@ -170,7 +174,7 @@ export const scenes: readonly Scene[] = [
   {
     id: "archive",
     title: "Archive",
-    description: "Archived sessions shown in their groups",
+    description: "Archived sessions and an archived group, shown where they belong",
     world,
     current: "Weekly dependency updates",
     collapsed: ["Open source", "Research"],

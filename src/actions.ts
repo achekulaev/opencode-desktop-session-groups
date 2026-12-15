@@ -4,6 +4,7 @@ import { createKeyed, type Context, type SessionRef } from "@opencode/plugin/gui
 import type { PanelData, ServerData, SessionKey } from "./data"
 import { createGroupDialog } from "./dialog"
 import {
+  archivedBy,
   compareNames,
   contextChain,
   displayPath,
@@ -15,6 +16,7 @@ import {
   readGroup,
   rebase,
   resolveFolder,
+  restoreChanges,
   withAncestors,
   within,
   type SessionEntry,
@@ -176,6 +178,9 @@ function createServerActions(shared: Shared, server: ServerData) {
 
   const inGroup = (path: string) => index.entries().filter((entry) => entry.group && within(entry.group, path))
 
+  /** The group, or a parent group, is archived. Reactive. */
+  const isGroupArchived = (path: string) => !!archivedBy(settings.archived(), path)
+
   const ready = () => Promise.all([index.ensure(), settings.ensure()])
 
   /** Without the plugin's server part, the server keeps no groups: say so, and how to install it. */
@@ -189,6 +194,12 @@ function createServerActions(shared: Shared, server: ServerData) {
   const remember = async (path: string) => {
     if (settings.missing() || settings.paths().includes(path)) return
     await settings.api().import([path])
+  }
+
+  /** Brings the group back from the archive, with the parent groups it's archived through, but none of its sessions. */
+  const restore = async (path: string) => {
+    if (settings.missing() || !isGroupArchived(path)) return
+    await settings.api().archive(restoreChanges(settings.archived(), knownGroups(), path))
   }
 
   const expand = (path: string) => {
@@ -332,7 +343,7 @@ function createServerActions(shared: Shared, server: ServerData) {
         ...(options.allowNone ? [{ title: "No group", description: "List the session under Ungrouped", value: NO_GROUP }] : []),
         ...knownGroups().map((path) => ({
           title: displayPath(path),
-          description: plural(inGroup(path).length, "session", "sessions"),
+          description: `${plural(inGroup(path).length, "session", "sessions")}${isGroupArchived(path) ? ", archived" : ""}`,
           value: path,
         })),
       ],
@@ -368,7 +379,10 @@ function createServerActions(shared: Shared, server: ServerData) {
     if (!folder) return fail("Could not create the session", "The plugin's server part is not available.")
     try {
       const created = await writer.create({ directory: folder.directory, group, model: lastModel() })
-      if (group) await remember(group)
+      if (group) {
+        await remember(group)
+        await restore(group)
+      }
       open(created)
       ctx.screen.current()?.composer.focus()
     } catch (error) {
@@ -381,6 +395,8 @@ function createServerActions(shared: Shared, server: ServerData) {
       await writeSessionGroup(sessionID, group)
       if (group) {
         await remember(group)
+        // A session that's still in use brings an archived group back.
+        if (!index.get(sessionID)?.archived) await restore(group)
         expand(group)
       }
     } catch (error) {
@@ -439,12 +455,20 @@ function createServerActions(shared: Shared, server: ServerData) {
     }
   }
 
+  /** Archives the session, or restores it, without telling the user when it fails. */
+  const writeArchived = async (sessionID: string, archived: boolean) => {
+    await writer.setArchived(sessionID, archived)
+    index.patch(sessionID, { archived: archived ? Date.now() : undefined })
+    // Archiving from the app closes the session's tab too.
+    if (archived) closeTab(sessionID)
+  }
+
   async function setArchived(sessionID: string, archived: boolean) {
     try {
-      await writer.setArchived(sessionID, archived)
-      index.patch(sessionID, { archived: archived ? Date.now() : undefined })
-      // Archiving from the app closes the session's tab too.
-      if (archived) closeTab(sessionID)
+      await writeArchived(sessionID, archived)
+      // A restored session brings its archived group back.
+      const group = index.get(sessionID)?.group
+      if (!archived && group) await restore(group)
     } catch (error) {
       fail(archived ? "Could not archive the session" : "Could not restore the session", error)
     }
@@ -463,6 +487,59 @@ function createServerActions(shared: Shared, server: ServerData) {
       return fail("Could not file the session away", error)
     }
     await setArchived(sessionID, true)
+  }
+
+  /**
+   * Archives the group with its subgroups, and every session in them, after the user confirms. Not while a session
+   * inside is running or waiting for an answer.
+   */
+  async function archiveGroup(path: string) {
+    await ready()
+    if (missing()) return
+    const name = nameOf(path)
+    const sessions = inGroup(path)
+    const busy = sessions.filter((entry) => server.working().has(entry.id) || server.asking().has(entry.id))
+    if (busy.length > 0) {
+      const titles = busy.slice(0, 3).map((entry) => `“${entry.title}”`)
+      const more = busy.length > titles.length ? `, and ${busy.length - titles.length} more` : ""
+      void ctx.toast.show({
+        variant: "error",
+        title: `Can't archive ${name} yet`,
+        description: `${plural(busy.length, "session", "sessions")} inside ${busy.length === 1 ? "is" : "are"} running: ${titles.join(", ")}${more}. Archive the group once ${busy.length === 1 ? "it finishes" : "they finish"}.`,
+      })
+      return
+    }
+    const live = sessions.filter((entry) => !entry.archived)
+    if (live.length > 0) {
+      const ok = await ctx.dialogs.confirm({
+        title: `Archive ${name}${on()}?`,
+        description: `The group, its subgroups and the ${plural(live.length, "session", "sessions")} inside are archived, and their tabs close. You can restore the group later, then restore each session you want back from its own menu.`,
+        confirm: "Archive group",
+      })
+      if (!ok) return
+    }
+    await forEachSession(
+      live.map((entry) => entry.id),
+      `Archiving ${name}…`,
+      (id) => writeArchived(id, true),
+    )
+    try {
+      await settings.api().archive({ archive: [path], restore: [] })
+    } catch (error) {
+      fail("Could not archive the group", error)
+    }
+  }
+
+  /** Brings the group back from the archive. Its sessions are restored one by one, from their own menus. */
+  async function restoreGroup(path: string) {
+    await ready()
+    if (missing()) return
+    try {
+      await restore(path)
+      expand(path)
+    } catch (error) {
+      fail("Could not restore the group", error)
+    }
   }
 
   async function deleteGroup(path: string) {
@@ -502,6 +579,7 @@ function createServerActions(shared: Shared, server: ServerData) {
     data: server,
     name: server.name,
     knownGroups,
+    isGroupArchived,
     folderFor,
     home: () => settings.home(),
     /**
@@ -526,6 +604,8 @@ function createServerActions(shared: Shared, server: ServerData) {
     fileAway,
     newGroup,
     editGroup,
+    archiveGroup,
+    restoreGroup,
     deleteGroup,
 
     unread,

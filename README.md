@@ -33,7 +33,8 @@ and keep finished work out of the sidebar without losing it.
 - **Context for each group.** Write what every session in a group should know, and the model gets it with every
   message in the group's sessions.
 - **Archive without losing track.** **File away in group…** moves a session to a group and archives it in one step.
-  It leaves OpenCode's sidebar but stays in its group here.
+  It leaves OpenCode's sidebar but stays in its group here. When a project is done, archive its whole group, and the
+  group leaves the panel with its sessions.
 - **Search everything.** Search every session, archived ones included, by title, project folder or group name.
   Subagents whose titles match show under their session too.
 - **The agent can organize too.** The plugin gives the agent tools to list groups, move sessions and start new
@@ -109,16 +110,23 @@ section still lists its sessions in their groups, but it can't create groups or 
 - **Group a session:** drag it onto a group, pick **Move to group…** in its `⋯` menu, click the group button in the
   session's header, or type `/group Work/Client` in the prompt. Drag it onto Ungrouped to take it out of its group.
 - **Archive:** **Archive** in a session's `⋯` menu takes it out of OpenCode's sidebar and keeps it in its group.
-  The archive button at the top of the panel shows or hides archived sessions. An archived session's menu also has
-  **Delete…**, which deletes it with its messages and subagent sessions for good, after you confirm.
+  The archive button at the top of the panel shows or hides archived sessions and groups. An archived session's menu
+  also has **Delete…**, which deletes it with its messages and subagent sessions for good, after you confirm.
 - **Delete a new session:** a session you haven't sent anything in yet has **Delete** in its `⋯` menu instead of
   **Archive**. It deletes the session right away, with no confirmation, because there's nothing in it to lose.
+- **Archive a group:** **Archive group** in a group's `⋯` menu archives the group, its subgroups and every session in
+  them, and closes those sessions' tabs. It asks first when the group holds sessions that aren't archived yet, and it
+  refuses while a session inside is running or waiting for your answer. The archive button shows archived groups
+  dimmed. **Restore group** in an archived group's menu brings the group back to the panel. Its sessions are still
+  there, archived, so restore each one you want back from its own menu. Restoring a session in an archived group,
+  moving a session into one, or starting a new session there brings the group back too. A subgroup restored on its
+  own brings back the groups above it, but not their other subgroups.
 - **Rename:** **Rename…** in a session's `⋯` menu.
 - **Unread:** **Mark as unread** in a session's menu adds the unread dot, and opening the session clears it. These
   marks belong to the panel: OpenCode's sidebar, tabs and its own **Mark as unread** don't share them. **Mark as
   read** clears both kinds.
 - **Edit or delete a group:** use the group's `⋯` menu to rename it, change its default folder or context, add a
-  subgroup or delete it. Deleting a group moves its sessions to the parent group, or to Ungrouped. It never deletes sessions.
+  subgroup, archive it or delete it. Deleting a group moves its sessions to the parent group, or to Ungrouped. It never deletes sessions.
 - **Right-click** a session or a group to open its `⋯` menu.
 - **Subagents:** hover a session, or move keyboard focus to it, and its status dot turns into a chevron if it started
   any subagents. The first hover asks the server, so the chevron can take a moment to appear. Click the chevron to show
@@ -169,12 +177,12 @@ groups". Tools that act on a session use the current one unless they're given a 
 
 | Tool | What it does |
 | --- | --- |
-| `session_groups_list` | Lists the groups, their default folders and the sessions in each. It can list one group only, and archived and ungrouped sessions too. |
+| `session_groups_list` | Lists the groups, their default folders and the sessions in each. It can list one group only, and archived sessions and groups and ungrouped sessions too. |
 | `session_groups_current` | Tells the session's group and the folder new sessions in it start in. |
 | `session_groups_create` | Creates a session in a group, optionally with a first message it starts working on. It uses the calling session's model and the group's default folder, unless it's given a `directory`. |
 | `session_groups_move` | Moves a session to a group, creating the group if needed. |
 | `session_groups_remove` | Takes a session out of its group. |
-| `session_groups_archive` | Archives a session, or restores it with `archived: false`. |
+| `session_groups_archive` | Archives a session, or restores it with `archived: false`. Restoring a session in an archived group brings the group back too. |
 
 The tools read and write the same data as the panel, so the panel updates as soon as the agent changes something. A
 subagent's session belongs to its parent session's group.
@@ -193,8 +201,9 @@ session's folder as the resource. OpenCode allows it by default. To be asked fir
 
 - **A session's group** is saved on the session, in its metadata under the `session-groups` key. Every client of the
   same server sees it.
-- **Groups, their default folders and their context** are saved by the plugin's server part, so the panel and the
-  agent tools share them, and the server adds the context to each model request. Each server keeps its own groups.
+- **Groups, their default folders, their context and which ones are archived** are saved by the plugin's server
+  part, so the panel and the agent tools share them, and the server adds the context to each model request. Each
+  server keeps its own groups.
 - **Collapsed groups, the archived toggle and unread marks** are saved in OpenCode Desktop. The agent tools don't
   see them. Which sessions show their subagents is kept in memory only.
 - **Archiving** uses OpenCode's own archive, the same as **Cmd+Shift+S**.

@@ -5,6 +5,7 @@ import { Plugin } from "@opencode/plugin"
 import type { SessionInfo } from "@opencode/client"
 import {
   activityTime,
+  archivedBy,
   buildTree,
   contextChain,
   displayPath,
@@ -15,9 +16,11 @@ import {
   readGroup,
   rebase,
   resolveFolder,
+  restoreChanges,
   within,
   writeGroup,
   MAX_CONTEXT_LENGTH,
+  type ArchiveChanges,
   type GroupNode,
   type SessionEntry,
 } from "./groups"
@@ -29,7 +32,7 @@ const STORAGE_KEY = "groups"
 type Context = Parameters<Parameters<typeof Plugin.define>[0]["setup"]>[0]
 
 /** Each group the user created or gave settings, by path. Groups that only hold sessions need no entry. */
-type Definitions = Record<string, { directory?: string; context?: string }>
+type Definitions = Record<string, { directory?: string; context?: string; archived?: number }>
 
 const sessionID = {
   type: "string",
@@ -68,13 +71,19 @@ export default Plugin.define({
           return context.error("invalid_context", reason, { reason })
         }
         let saved: string | undefined
+        let archived: number | undefined
         await store.update((definitions) => {
           // Callers that don't send a context keep the group's current one.
           saved = rawText === undefined ? definitions[path]?.context : text
-          definitions[path] = { ...(directory ? { directory } : {}), ...(saved ? { context: saved } : {}) }
+          archived = definitions[path]?.archived
+          definitions[path] = {
+            ...(directory ? { directory } : {}),
+            ...(saved ? { context: saved } : {}),
+            ...(archived ? { archived } : {}),
+          }
         })
         await rpc.events.emit("changed", {})
-        return { path, ...(directory ? { directory } : {}), ...(saved ? { context: saved } : {}) }
+        return { path, ...(directory ? { directory } : {}), ...(saved ? { context: saved } : {}), ...(archived ? { archived } : {}) }
       },
       rename: async (input) => {
         const { from, to } = input as { from: string; to: string }
@@ -86,8 +95,12 @@ export default Plugin.define({
             if (!within(path, source)) continue
             delete definitions[path]
             const moved = rebase(path, source, target)
-            // A group merged into an existing one keeps the existing one's settings, and fills in what it lacks.
-            definitions[moved] = { ...settings, ...definitions[moved] }
+            // A group merged into an existing one keeps the existing one's settings, archived or not, and fills in
+            // what it lacks.
+            const existing = definitions[moved]
+            const merged = { ...settings, ...existing }
+            if (existing && !existing.archived) delete merged.archived
+            definitions[moved] = merged
           }
         })
         await rpc.events.emit("changed", {})
@@ -113,7 +126,40 @@ export default Plugin.define({
         await rpc.events.emit("changed", {})
         return {}
       },
+      archive: async (input) => {
+        const { archive, restore } = input as { archive: string[]; restore: string[] }
+        await archiveGroups({
+          archive: archive.flatMap((path) => normalizePath(path) ?? []),
+          restore: restore.flatMap((path) => normalizePath(path) ?? []),
+        })
+        return {}
+      },
     })
+
+    const archiveGroups = async (changes: ArchiveChanges) => {
+      if (changes.archive.length === 0 && changes.restore.length === 0) return
+      const now = Date.now()
+      await store.update((definitions) => {
+        for (const path of changes.restore) {
+          const entry = definitions[path]
+          if (!entry?.archived) continue
+          const next = { ...entry }
+          delete next.archived
+          definitions[path] = next
+        }
+        for (const path of changes.archive) if (!definitions[path]?.archived) definitions[path] = { ...definitions[path], archived: now }
+      })
+      await rpc.events.emit("changed", {})
+    }
+
+    /** A live session put in an archived group brings the group back, as the panel does. */
+    const bringBack = async (group: string | undefined) => {
+      if (!group) return
+      const archived = archivedOf(await store.read())
+      if (!archivedBy(archived, group)) return
+      const known = [...Object.keys(await store.read()), ...(await rootSessions(ctx)).flatMap((entry) => entry.group ?? [])]
+      await archiveGroups(restoreChanges(archived, known, group))
+    }
 
     // A group's context, and its parent groups', goes to the model with every request in the group's sessions and
     // their subagents'. It is read on each request, so edits and moves apply from the next one.
@@ -150,7 +196,7 @@ export default Plugin.define({
           type: "object",
           properties: {
             group: { type: "string", description: "Only list this group and its subgroups, e.g. Work/Client." },
-            includeArchived: { type: "boolean", description: "Also list archived sessions. Defaults to false." },
+            includeArchived: { type: "boolean", description: "Also list archived sessions and archived groups. Defaults to false." },
             includeUngrouped: { type: "boolean", description: "Also list the sessions in no group. Defaults to false." },
           },
           additionalProperties: false,
@@ -161,8 +207,12 @@ export default Plugin.define({
           const current = await rootOf(ctx, context.sessionID)
           const scope = options.group === undefined ? undefined : normalizePath(options.group)
           const definitions = await store.read()
+          const archived = archivedOf(definitions)
+          // A group asked for by name shows even while it's archived.
+          const shown = (path: string) =>
+            options.includeArchived || !archivedBy(archived, path) || (scope !== undefined && !!archivedBy(archived, scope))
           const sessions = (await rootSessions(ctx)).filter((entry) => options.includeArchived || !entry.archived)
-          const tree = buildTree(Object.keys(definitions), sessions)
+          const tree = buildTree(Object.keys(definitions).filter(shown), sessions)
           const roots = scope ? findGroup(tree.roots, scope) : tree.roots
           if (scope && roots.length === 0) return { content: `There is no session group named ${scope}.` }
 
@@ -176,7 +226,8 @@ export default Plugin.define({
           const walk = (node: GroupNode, depth: number) => {
             const directory = definitions[node.path]?.directory
             const sessionsText = `${node.count} ${node.count === 1 ? "session" : "sessions"}`
-            lines.push(`${"  ".repeat(depth)}${node.path}/ (${sessionsText})${directory ? ` default folder: ${directory}` : ""}`)
+            const notes = [directory ? ` default folder: ${directory}` : "", archivedBy(archived, node.path) ? " [archived]" : ""]
+            lines.push(`${"  ".repeat(depth)}${node.path}/ (${sessionsText})${notes.join("")}`)
             node.groups.forEach((child) => walk(child, depth + 1))
             node.sessions.forEach((entry) => describe(entry, depth + 1))
           }
@@ -287,6 +338,7 @@ export default Plugin.define({
             ...(group ? { metadata: writeGroup(undefined, group) } : {}),
           })
           if (prompt) await ctx.session.prompt({ sessionID: created.id, text: prompt })
+          await bringBack(group)
 
           const modelText = model ? `${model.providerID}/${model.id}${model.variant ? ` (${model.variant})` : ""}` : "the default model"
           return {
@@ -321,6 +373,7 @@ export default Plugin.define({
           const previous = readGroup(info.metadata)
           if (previous === group) return { content: `${title(info)} is already in ${group}.` }
           await ctx.session.update({ sessionID: id, metadata: writeGroup(info.metadata, group) })
+          if (info.time.archived === undefined) await bringBack(group)
           return { content: `Moved ${title(info)} to ${group}${previous ? ` (it was in ${previous})` : ""}.` }
         },
       })
@@ -349,7 +402,7 @@ export default Plugin.define({
       editor.add({
         name: "archive",
         description:
-          "Archive an OpenCode session, or restore it with archived: false. An archived session leaves the app's sidebar but keeps its session group. Nothing is deleted.",
+          "Archive an OpenCode session, or restore it with archived: false. An archived session leaves the app's sidebar but keeps its session group. Restoring a session in an archived group restores the group too. Nothing is deleted.",
         input: {
           type: "object",
           properties: {
@@ -367,6 +420,7 @@ export default Plugin.define({
           if ((info.time.archived !== undefined) === archived)
             return { content: `${title(info)} is already ${archived ? "archived" : "not archived"}.` }
           await ctx.session.update({ sessionID: id, archived })
+          if (!archived) await bringBack(readGroup(info.metadata))
           return { content: `${archived ? "Archived" : "Restored"} ${title(info)}.` }
         },
       })
@@ -394,7 +448,12 @@ function createDefinitions(ctx: Context) {
       }
       const directory = field("directory")
       const context = field("context")
-      definitions[normalized] = { ...(directory ? { directory } : {}), ...(context ? { context } : {}) }
+      const archived = settings && typeof settings === "object" ? (settings as Record<string, unknown>).archived : undefined
+      definitions[normalized] = {
+        ...(directory ? { directory } : {}),
+        ...(context ? { context } : {}),
+        ...(typeof archived === "number" && archived > 0 ? { archived } : {}),
+      }
     }
     return definitions
   }
@@ -425,6 +484,10 @@ const toList = (definitions: Definitions): GroupDefinition[] =>
 
 const contextsOf = (definitions: Definitions) =>
   new Map(Object.entries(definitions).flatMap(([path, settings]) => (settings.context ? [[path, settings.context]] : [])))
+
+/** The groups archived themselves, not only through a parent group. */
+const archivedOf = (definitions: Definitions) =>
+  new Set(Object.entries(definitions).flatMap(([path, settings]) => (settings.archived ? [path] : [])))
 
 /** The instructions the model gets for a session in `group`, from the context of the group and its parents. */
 function groupContextText(group: string, chain: readonly { path: string; text: string }[]): string {

@@ -140,6 +140,38 @@ export function withAncestors(paths: Iterable<string>): Set<string> {
   return all
 }
 
+/** The archived group that hides the path: the outermost of the path and its parent groups that's archived. */
+export function archivedBy(archived: ReadonlySet<string>, path: string): string | undefined {
+  let found: string | undefined
+  for (let current: string | undefined = path; current; current = parentOf(current)) if (archived.has(current)) found = current
+  return found
+}
+
+/** Archive marks to set and to clear, by group path. */
+export interface ArchiveChanges {
+  readonly archive: readonly string[]
+  readonly restore: readonly string[]
+}
+
+/**
+ * What brings a group back from the archive: clearing its own mark and its parent groups'. A parent group that comes
+ * back this way keeps its other subgroups archived, so only the path and the groups above it show again. `known` is
+ * every group there is.
+ */
+export function restoreChanges(archived: ReadonlySet<string>, known: Iterable<string>, path: string): ArchiveChanges {
+  const all = withAncestors(known)
+  const line = withAncestors([path])
+  const archive: string[] = []
+  const restore: string[] = []
+  for (const group of line) {
+    if (!archived.has(group)) continue
+    restore.push(group)
+    if (group === path) continue
+    for (const child of all) if (parentOf(child) === group && !line.has(child) && !archived.has(child)) archive.push(child)
+  }
+  return { archive, restore }
+}
+
 const field = (metadata: unknown, key: string, name: string): string | undefined => {
   if (!metadata || typeof metadata !== "object") return undefined
   const value = (metadata as Record<string, unknown>)[key]

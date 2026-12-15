@@ -315,8 +315,9 @@
   transform: none;
 }
 
-/* As the app's own lists show archived sessions. */
-.sf-session[data-archived]:not([data-active]) .sf-main {
+/* As the app's own lists show archived sessions. An archived group dims its folder and name, and its subgroups'. */
+.sf-session[data-archived]:not([data-active]) .sf-main,
+.sf-group[data-archived] .sf-main {
   opacity: 0.5;
 }
 
