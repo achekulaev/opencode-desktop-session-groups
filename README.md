@@ -26,7 +26,9 @@ and keep finished work out of the sidebar without losing it.
   unread colour, and a question mark or spinner takes the count's place while something in it waits or runs.
 - **What needs you comes first.** Inside each group, sessions waiting for your answer and unread ones are listed
   first, then running ones, then the rest, each newest first. The time on each row is when the session last did
-  something: a run started or finished.
+  something: a run started or finished. It's dark and bold for the first 5 minutes, dark until 15 and a little
+  lighter for the rest of the day, so what you just worked on is easy to spot. It fades once it shows a date, a
+  week on.
 - **Subagents on demand.** A session that started subagents gets a chevron on hover. Click it to list them under the
   session, as running or idle. They stay hidden until you do, and the subagent you're reading always shows.
 - **A folder for each group.** Give a group a default folder, and its new sessions start there.

@@ -545,3 +545,23 @@
   font-size: 12px;
   line-height: 1;
 }
+
+/* Recent activity stands out: in the usual text colour and bold for 5 minutes, then not bold until 15, then in the
+   theme's muted text for the rest of the day. Once the time turns into a date, it fades most of the way to the count
+   circles' colour, short of where it can't be read. */
+.sf-session .sf-meta.sf-trailing[data-age="fresh"] {
+  color: var(--v2-text-text-base, CanvasText);
+  font-weight: var(--font-weight-bold, 600);
+}
+
+.sf-session .sf-meta.sf-trailing[data-age="recent"] {
+  color: var(--v2-text-text-base, CanvasText);
+}
+
+.sf-session .sf-meta.sf-trailing[data-age="day"] {
+  color: var(--v2-text-text-muted, GrayText);
+}
+
+.sf-session .sf-meta.sf-trailing[data-age="old"] {
+  color: color-mix(in srgb, var(--v2-text-text-faint, gray) 35%, var(--v2-background-bg-layer-02, #e4e4e4));
+}

@@ -8,6 +8,8 @@ import { MAX_DEPTH, type SubagentEntry } from "./subagents"
 
 const DRAG_TYPE = "application/x-session-groups"
 const MINUTE = 60_000
+const DAY = 24 * 60 * MINUTE
+const WEEK = 7 * DAY
 /** How long typing pauses before the search asks the server for matching subagents. */
 const SEARCH_DELAY_MS = 250
 
@@ -18,11 +20,21 @@ function age(time: number, now: number, locale: string) {
   const elapsed = Math.max(0, now - time)
   if (elapsed < MINUTE) return "now"
   if (elapsed < 60 * MINUTE) return `${Math.floor(elapsed / MINUTE)}m`
-  if (elapsed < 24 * 60 * MINUTE) return `${Math.floor(elapsed / (60 * MINUTE))}h`
-  if (elapsed < 7 * 24 * 60 * MINUTE) return `${Math.floor(elapsed / (24 * 60 * MINUTE))}d`
+  if (elapsed < DAY) return `${Math.floor(elapsed / (60 * MINUTE))}h`
+  if (elapsed < WEEK) return `${Math.floor(elapsed / DAY)}d`
   const date = new Date(time)
   const sameYear = date.getFullYear() === new Date(now).getFullYear()
   return date.toLocaleDateString(locale, sameYear ? { month: "short", day: "numeric" } : { year: "numeric", month: "short" })
+}
+
+/** Which colour an age takes: under 5 minutes, under 15, under a day, or old enough to show as a date. */
+function recency(time: number, now: number) {
+  const elapsed = Math.max(0, now - time)
+  if (elapsed < 5 * MINUTE) return "fresh"
+  if (elapsed < 15 * MINUTE) return "recent"
+  if (elapsed < DAY) return "day"
+  if (elapsed >= WEEK) return "old"
+  return undefined
 }
 
 const flag = (on: boolean | undefined) => (on ? "" : undefined)
@@ -415,7 +427,9 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
                 <Show when={searching()}>
                   <span class="sf-meta sf-project">{basename(rowProps.entry.directory)}</span>
                 </Show>
-                <span class="sf-meta sf-trailing">{age(rowProps.entry.updated, now(), ctx.locale.locale())}</span>
+                <span class="sf-meta sf-trailing" data-age={recency(rowProps.entry.updated, now())}>
+                  {age(rowProps.entry.updated, now(), ctx.locale.locale())}
+                </span>
               </button>
               <ExpandButton id={id()} />
               <div class="sf-actions">
@@ -464,7 +478,9 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
                   </Switch>
                 </span>
                 <span class="sf-label" data-text={rowProps.entry.title}>{rowProps.entry.title}</span>
-                <span class="sf-meta sf-trailing">{age(rowProps.entry.updated, now(), ctx.locale.locale())}</span>
+                <span class="sf-meta sf-trailing" data-age={recency(rowProps.entry.updated, now())}>
+                  {age(rowProps.entry.updated, now(), ctx.locale.locale())}
+                </span>
               </button>
               <ExpandButton id={id()} />
             </div>
