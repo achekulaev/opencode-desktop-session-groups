@@ -349,7 +349,7 @@ export function createPanelView(ctx: Context, data: PanelData, actions: Actions,
             : { label: "Mark as unread", icon: "outline-eye-slash", onSelect: () => server.markUnread(id()) },
           { label: "Rename…", icon: "edit", onSelect: () => void server.renameSession(id()) },
           { type: "separator" },
-          { label: "Move to group…", onSelect: () => void server.moveWithPicker(id()) },
+          { label: "Move to group…", icon: "outline-square-arrow", onSelect: () => void server.moveWithPicker(id()) },
           ...(rowProps.entry.group
             ? [{ label: "Remove from group", icon: "close" as const, onSelect: () => void server.move(id(), undefined) }]
             : []),
