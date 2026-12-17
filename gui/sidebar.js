@@ -8,6 +8,10 @@ const { MAX_DEPTH } = require("./server");
 
 /** A row's height, as the app's own sidebar rows. */
 const ROW = 28;
+/**
+ * The space above each row but the first. The row holds it, not the list, so it goes with a row the app animates out
+ * as a group collapses, instead of the rows under it jumping up once the row is gone.
+ */
 const GAP = 2;
 /** Groups and sessions step in this much per level, so a session's status sits where a subgroup's folder would. */
 const INDENT = 16;
@@ -95,8 +99,8 @@ const compact = (nodes) => /** @type {UiNode[]} */ (nodes.filter(Boolean));
  */
 
 /**
- * One row of the list. `height` is what the row takes, for the list's own height.
- * @typedef {{ key: string, height: number, kind: string, [field: string]: any }} Row
+ * One row of the list. `height` is what the row takes, for the list's own height, and `top` the space above it.
+ * @typedef {{ key: string, height: number, top?: number, kind: string, [field: string]: any }} Row
  */
 
 /**
@@ -461,6 +465,9 @@ function createSidebar(ctx, deps) {
         else views.forEach((view, at) => view.pushSection(list, at === 0 || list.length === 0));
         if (needle && views.every((view) => view.empty))
             list.push({ key: "nothing", height: ROW, kind: "message", text: `Nothing matches “${query.trim()}”.` });
+        list.forEach((row, at) => {
+            row.top = at > 0 ? GAP : 0;
+        });
         built = { version, rows: list };
         return list;
     }
@@ -535,8 +542,11 @@ function createSidebar(ctx, deps) {
         return ui.frame(FRAME, Object.assign({ key: `${key}\nframe`, onHover }, props), children);
     }
 
+    /** A row's own box, with the space above it. @param {Row} row @returns {UiBoxProps} */
+    const slot = (row) => ({ key: row.key, w: "full", h: row.height + (row.top || 0), pt: row.top || 0 });
+
     /** Indents the row by its depth. @param {Row} row @param {UiNode} node */
-    const indent = (row, node) => ui.row({ key: row.key, w: "full", h: row.height, pl: (row.depth || 0) * INDENT }, [node]);
+    const indent = (row, node) => ui.row(slot(row), { pl: (row.depth || 0) * INDENT }, [node]);
 
     /** @param {Row} row @param {boolean} hot */
     function sessionRow(row, hot) {
@@ -771,19 +781,19 @@ function createSidebar(ctx, deps) {
 
     /** @param {Row} row */
     function noteRow(row) {
-        return ui.row({ key: row.key, w: "full", h: row.height, pl: 26, pr: 8, align: "center" }, [ui.text(row.text, NOTE_TEXT, { help: row.text })]);
+        return ui.row(slot(row), { pl: 26, pr: 8, align: "center" }, [ui.text(row.text, NOTE_TEXT, { help: row.text })]);
     }
 
     /** @param {Row} row */
     function messageRow(row) {
-        return ui.row({ key: row.key, w: "full", h: row.height, px: 8, align: "center" }, [ui.text(row.text, MESSAGE_TEXT)]);
+        return ui.row(slot(row), { px: 8, align: "center" }, [ui.text(row.text, MESSAGE_TEXT)]);
     }
 
     /** @param {Row} row */
     function errorRow(row) {
         /** @type {ServerActions} */
         const server = row.server;
-        return ui.row({ key: row.key, w: "full", h: row.height, pl: 8, pr: 4, gap: 8, align: "center" }, [
+        return ui.row(slot(row), { pl: 8, pr: 4, gap: 8, align: "center" }, [
             ui.text("Could not load sessions.", { size: 12, color: "text-muted", truncate: true, grow: 1, shrink: true, minW: 0, help: row.message }),
             ui.button({ key: `${row.key}\nretry`, text: "Try again", variant: "neutral", size: "small", onPress: () => server.data.index.refresh() }),
         ]);
@@ -791,12 +801,12 @@ function createSidebar(ctx, deps) {
 
     /** @param {Row} row */
     function loadingRow(row) {
-        return ui.row({ key: row.key, w: "full", h: row.height, center: true }, [ui.loader({ size: 16 })]);
+        return ui.row(slot(row), { center: true }, [ui.loader({ size: 16 })]);
     }
 
     /** @param {Row} row */
     function separatorRow(row) {
-        return ui.col({ key: row.key, w: "full", h: row.height, justify: "center", px: 4 }, [ui.divider()]);
+        return ui.col(slot(row), { justify: "center", px: 4 }, [ui.divider()]);
     }
 
     /** @param {Row} row */
@@ -1002,9 +1012,7 @@ function createSidebar(ctx, deps) {
     function section(view) {
         const list = rows();
         let total = 0;
-        list.forEach((row, at) => {
-            total += row.height + (at > 0 ? GAP : 0);
-        });
+        for (const row of list) total += row.height + (row.top || 0);
         const loading = list.some((row) => row.kind === "loading" || row.kind === "error");
         const line = place(total, loading, world.prefs.get().height);
         const height = dragging !== undefined ? dragging : line;
@@ -1026,8 +1034,7 @@ function createSidebar(ctx, deps) {
                 w: "full",
                 h: height,
                 count: list.length,
-                estimatedRowHeight: ROW,
-                gap: GAP,
+                estimatedRowHeight: ROW + GAP,
                 version: `${changed.Version()}:${view.dark}`,
                 rowVersions: versions,
                 rowKey: (at) => list[at].key,

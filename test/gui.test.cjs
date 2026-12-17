@@ -217,8 +217,8 @@ test("a group shows a spinner while a session in a subgroup runs, open or collap
     assert.ok(find(rows[work], (item) => item.type === "loader"), "Work shows its subgroup's spinner");
 });
 
-/** How tall the rows are, as the list lays them out. @param {any[]} rows */
-const rowsHeight = (rows) => rows.reduce((sum, row) => sum + row.props.h, 0) + 2 * (rows.length - 1);
+/** How tall the rows are, as the list lays them out: each holds the space above it. @param {any[]} rows */
+const rowsHeight = (rows) => rows.reduce((sum, row) => sum + row.props.h, 0);
 
 /** Drags the line under the list to make the list `height` tall. @param {any} host @param {number} height */
 function dragLine(host, height) {
