@@ -1,0 +1,639 @@
+// Group and session actions shared by the sidebar, the session header and the commands.
+
+const groups = require("./groups");
+const { MISSING_MESSAGE } = require("./server");
+const { serverPrefs } = require("./prefs");
+
+const NEW_GROUP = "\u0000new";
+const NO_GROUP = "\u0000none";
+
+/**
+ * @typedef {ReturnType<typeof import("./server").createServer>} ServerData
+ * @typedef {import("./groups").SessionEntry} SessionEntry
+ */
+
+/**
+ * What every server's actions share.
+ * @typedef {object} Shared
+ * @property {ToastService} Toast
+ * @property {DialogService} Dialog
+ * @property {TabsService} Tabs
+ * @property {ComposerService} Composer
+ * @property {(options: import("./dialog").GroupDialogOptions, context: import("./dialog").GroupDialogContext) => Promise<void>} openGroupDialog
+ * @property {import("./prefs").Prefs} prefs
+ * @property {() => boolean} multiple The sidebar lists more than one server.
+ * @property {(server: string, id: string) => boolean} open Opens a session's tab; false when it can't.
+ * @property {() => ({ server: string, id: string } | undefined)} current The session this window shows.
+ */
+
+/**
+ * One server's group and session actions.
+ * @param {Shared} shared
+ * @param {ServerData} server
+ * @param {import("./prefs").ServerPrefs} prefs
+ */
+function createServerActions(shared, server, prefs) {
+    const { Toast, Dialog, Tabs } = shared;
+    const { index, settings, writer } = server;
+    const showArchived = () => shared.prefs.get().showArchived;
+
+    /** @param {string} title @param {unknown} error */
+    const fail = (title, error) => void Toast.Show({ variant: "error", title, description: groups.errorMessage(error) });
+
+    /** Names the server in dialogs while the sidebar lists more than one. */
+    const on = () => (shared.multiple() ? ` on ${server.name()}` : "");
+
+    /** Every group: the ones the server keeps and the ones sessions are in, with their parents. */
+    function knownGroups() {
+        /** @type {string[]} */
+        const named = settings.paths().slice();
+        for (const entry of index.entries()) if (entry.group) named.push(entry.group);
+        return Array.from(groups.withAncestors(named)).sort(groups.compareNames);
+    }
+
+    /** @param {string} path */
+    const inGroup = (path) => index.entries().filter((entry) => !!entry.group && groups.within(entry.group, path));
+
+    /** The group, or a parent group, is archived. @param {string} path */
+    const isGroupArchived = (path) => !!groups.archivedBy(settings.archived(), path);
+
+    const ready = () => Promise.all([index.ensure(), settings.ensure()]);
+
+    /** Without the plugin's server part, the server keeps no groups: say so, and how to install it. */
+    function missing() {
+        if (!settings.missing()) return false;
+        Toast.Show({ variant: "error", title: `The plugin isn't installed${on()}`, description: MISSING_MESSAGE });
+        return true;
+    }
+
+    /** Keeps the group on the server, so it stays while it holds no session. @param {string} path */
+    async function remember(path) {
+        if (settings.missing() || settings.paths().includes(path)) return;
+        await settings.api.import([path]);
+    }
+
+    /** Brings the group back from the archive, with the parent groups it's archived through, but none of its sessions. @param {string} path */
+    async function restore(path) {
+        if (settings.missing() || !isGroupArchived(path)) return;
+        await settings.api.archive(groups.restoreChanges(settings.archived(), knownGroups(), path));
+    }
+
+    /** @param {string} path */
+    function expand(path) {
+        const open = groups.withAncestors([path]);
+        if (!prefs.collapsed().some((entry) => open.has(entry))) return;
+        prefs.update((draft) => {
+            draft.collapsed = draft.collapsed.filter((entry) => !open.has(entry));
+        });
+    }
+
+    /** @param {string} id @param {string | undefined} group */
+    async function writeSessionGroup(id, group) {
+        await writer.setGroup(id, group);
+        index.patch(id, { group });
+    }
+
+    /**
+     * Runs one update per session, with a loading toast when there are many.
+     * @param {string[]} ids
+     * @param {string} label
+     * @param {(id: string) => Promise<void>} update
+     */
+    async function forEachSession(ids, label, update) {
+        const toast = ids.length > 5 ? Toast.Show({ variant: "loading", title: label, persistent: true }) : undefined;
+        /** @type {unknown[]} */
+        const failures = [];
+        for (const id of ids)
+            try {
+                await update(id);
+            } catch (error) {
+                failures.push(error);
+            }
+        if (toast) toast.Dismiss();
+        if (failures.length > 0) fail(`${groups.plural(failures.length, "session", "sessions")} could not be updated`, failures[0]);
+    }
+
+    /** @param {string} id */
+    function closeTab(id) {
+        const tab = Tabs.List().find((item) => item.sessionId === id && item.server === server.key);
+        if (tab) Tabs.Close(tab.id);
+    }
+
+    /** @param {string} id */
+    const isMarkedUnread = (id) => prefs.unread().includes(id);
+
+    /** @param {string} id @param {boolean} marked */
+    function setMarked(id, marked) {
+        if (isMarkedUnread(id) === marked) return;
+        prefs.update((draft) => {
+            draft.unread = marked ? draft.unread.concat([id]) : draft.unread.filter((item) => item !== id);
+        });
+    }
+
+    /** Clears our mark, and the app's own unread when the session finished since it was last viewed. @param {string} id */
+    async function markRead(id) {
+        setMarked(id, false);
+        const entry = index.get(id);
+        if (!entry || !groups.isUnread(entry) || entry.idle === undefined) return;
+        try {
+            await writer.view(id, entry.idle);
+            index.patch(id, { viewed: entry.idle });
+        } catch (error) {
+            fail("Could not mark the session as read", error);
+        }
+    }
+
+    /** Where a new session in the group starts, once the settings have loaded. @param {string | undefined} group */
+    function folderFor(group) {
+        const home = settings.home();
+        if (!home) return undefined;
+        return groups.resolveFolder(settings.defaults(), group, home);
+    }
+
+    /** @type {import("./dialog").GroupDialogContext} */
+    const dialogContext = {
+        inherited: (parent) => folderFor(parent),
+        contexts: (parent) => groups.contextChain(settings.contexts(), parent),
+        home: () => settings.home(),
+        exists: (path) => knownGroups().includes(path),
+        browsable: () => server.local(),
+    };
+
+    /** Saves the group's default folder and context; throws with the server's reason when either is not usable. */
+    async function saveGroup(/** @type {string} */ path, /** @type {string | undefined} */ directory, /** @type {string | undefined} */ context) {
+        await settings.api.save(path, directory === undefined ? null : directory, context === undefined ? null : context);
+    }
+
+    /** @param {string} [parent] @returns {Promise<string | undefined>} */
+    async function newGroup(parent) {
+        await ready();
+        if (missing()) return undefined;
+        /** @type {string | undefined} */
+        let created;
+        await shared.openGroupDialog(
+            {
+                title: `${parent ? `New subgroup in ${groups.nameOf(parent)}` : "New group"}${on()}`,
+                parent,
+                name: "",
+                directory: "",
+                context: "",
+                nested: true,
+                submit: "Create",
+                save: async ({ path, directory, context }) => {
+                    await saveGroup(path, directory, context);
+                    created = path;
+                },
+            },
+            dialogContext,
+        );
+        if (created) expand(created);
+        return created;
+    }
+
+    /** @param {string} path */
+    async function editGroup(path) {
+        await ready();
+        if (missing()) return;
+        await shared.openGroupDialog(
+            {
+                title: `Edit ${groups.nameOf(path)}${on()}`,
+                parent: groups.parentOf(path),
+                name: groups.nameOf(path),
+                directory: settings.defaults().get(path) || "",
+                context: settings.contexts().get(path) || "",
+                nested: false,
+                submit: "Save",
+                current: path,
+                save: async ({ path: target, directory, context }) => {
+                    if (target !== path) {
+                        if (knownGroups().includes(target)) {
+                            const merge = await Dialog.ConfirmAsync({
+                                title: `Merge into ${groups.nameOf(target)}?`,
+                                body: `A group named ${groups.nameOf(target)} already exists here. Its sessions and the ones in ${groups.nameOf(path)} will share it.`,
+                                confirmLabel: "Merge",
+                            });
+                            if (!merge) throw new Error("");
+                        }
+                        await forEachSession(
+                            inGroup(path).map((entry) => entry.id),
+                            `Renaming ${groups.nameOf(path)}…`,
+                            (id) => {
+                                const entry = index.get(id);
+                                return writeSessionGroup(id, groups.rebase((entry && entry.group) || path, path, target));
+                            },
+                        );
+                        await settings.api.rename(path, target);
+                        /** @param {string} entry */
+                        const moved = (entry) => (groups.within(entry, path) ? groups.rebase(entry, path, target) : entry);
+                        prefs.update((draft) => {
+                            draft.collapsed = Array.from(new Set(draft.collapsed.map(moved)));
+                        });
+                    }
+                    await saveGroup(target, directory, context);
+                },
+            },
+            dialogContext,
+        );
+    }
+
+    /**
+     * Asks for a group. Resolves its path, `null` for no group, or undefined when the user cancels.
+     * @param {{ title: string, current?: string, allowNone: boolean }} options
+     * @returns {Promise<string | null | undefined>}
+     */
+    async function pickGroup(options) {
+        await ready();
+        /** @type {DialogSelectOption[]} */
+        const choices = [{ label: "New group…", value: NEW_GROUP }];
+        if (options.allowNone) choices.push({ label: "No group", description: "List the session under Ungrouped", value: NO_GROUP });
+        for (const path of knownGroups())
+            choices.push({
+                label: groups.displayPath(path),
+                description: `${groups.plural(inGroup(path).length, "session", "sessions")}${isGroupArchived(path) ? ", archived" : ""}`,
+                value: path,
+            });
+        const value = await Dialog.SelectAsync({
+            title: `${options.title}${on()}`,
+            placeholder: "Search groups",
+            value: options.current || (options.allowNone ? NO_GROUP : undefined),
+            options: choices,
+        });
+        if (value === null || value === undefined) return undefined;
+        if (value === NO_GROUP) return null;
+        if (value === NEW_GROUP) return newGroup();
+        return value;
+    }
+
+    /** @param {string} id */
+    function open(id) {
+        if (!shared.open(server.key, id)) fail("Could not open the session", "The app doesn't list its server.");
+    }
+
+    /**
+     * The model of the session you're in when it's on this server, else of this server's session used most recently.
+     * Each server has its own providers, so another server's model may not exist here.
+     */
+    function lastModel() {
+        const current = shared.current();
+        const composer = current && current.server === server.key ? shared.Composer.Model() : null;
+        if (composer)
+            return Object.assign({ providerID: composer.providerId, id: composer.modelId }, composer.variant ? { variant: composer.variant } : {});
+        const used = index
+            .entries()
+            .filter((entry) => entry.model)
+            .sort((a, b) => b.updated - a.updated)[0];
+        return used ? used.model : undefined;
+    }
+
+    /** Creates an empty session in the group, in the group's default folder, and opens it. @param {string | undefined} group */
+    async function newSession(group) {
+        await ready();
+        if (missing()) return;
+        const folder = folderFor(group);
+        if (!folder) return fail("Could not create the session", "The plugin's server part is not available.");
+        try {
+            const created = await writer.create({ directory: folder.directory, group, model: lastModel() });
+            if (group) {
+                await remember(group);
+                await restore(group);
+                expand(group);
+            }
+            open(created);
+            task.delay(0.15, () => shared.Composer.Focus());
+        } catch (error) {
+            fail("Could not create the session", error);
+        }
+    }
+
+    /** @param {string} id @param {string | undefined} group */
+    async function move(id, group) {
+        try {
+            await writeSessionGroup(id, group);
+            if (group) {
+                await remember(group);
+                const entry = index.get(id);
+                // A session that's still in use brings an archived group back.
+                if (!(entry && entry.archived)) await restore(group);
+                expand(group);
+            }
+        } catch (error) {
+            fail("Could not move the session", error);
+        }
+    }
+
+    /** Moves the session to a typed path, such as `/group Work/Client`, or to a group the user picks. @param {string} id @param {string} [typed] */
+    async function moveWithPicker(id, typed) {
+        const path = typed === undefined ? undefined : groups.normalizePath(typed);
+        if (path) return move(id, path);
+        await ready();
+        const entry = index.get(id);
+        const current = entry && entry.group;
+        const picked = await pickGroup({ title: "Move session to group", current, allowNone: true });
+        if (picked === undefined || picked === (current || null)) return;
+        await move(id, picked || undefined);
+    }
+
+    /** @param {string} id */
+    async function renameSession(id) {
+        const entry = index.get(id);
+        const current = (entry && entry.title) || "";
+        const input = await Dialog.PromptAsync({ title: "Rename session", initial: current, confirmLabel: "Rename" });
+        const title = input && input.trim();
+        if (!title || title === current) return;
+        try {
+            await writer.rename(id, title);
+            index.patch(id, { title });
+        } catch (error) {
+            fail("Could not rename the session", error);
+        }
+    }
+
+    /**
+     * Deletes the session for good, with its subagent sessions. An empty one goes at once; any other after the user
+     * confirms.
+     * @param {string} id
+     */
+    async function deleteSession(id) {
+        const entry = index.get(id);
+        // The server has the last word: a session can hold messages without a run, such as a shell command's.
+        let empty = !!(entry && entry.empty);
+        if (empty)
+            try {
+                empty = !(await server.hasContent(id));
+            } catch (_) {
+                empty = false;
+            }
+        if (!empty) {
+            const ok = await Dialog.ConfirmAsync({
+                title: `Delete "${(entry && entry.title) || "this session"}"?`,
+                body: "The session, its messages and its subagent sessions are deleted for good. This can't be undone.",
+                confirmLabel: "Delete session",
+                destructive: true,
+            });
+            if (!ok) return;
+        }
+        try {
+            await writer.remove(id);
+            closeTab(id);
+            index.remove(id);
+            setMarked(id, false);
+        } catch (error) {
+            fail("Could not delete the session", error);
+        }
+    }
+
+    /** Archives the session, or restores it, without telling the user when it fails. @param {string} id @param {boolean} archived */
+    async function writeArchived(id, archived) {
+        await writer.setArchived(id, archived);
+        index.patch(id, { archived: archived ? Date.now() : undefined });
+        // Archiving from the app closes the session's tab too.
+        if (archived) closeTab(id);
+    }
+
+    /** @param {string} id @param {boolean} archived */
+    async function setArchived(id, archived) {
+        try {
+            await writeArchived(id, archived);
+            const entry = index.get(id);
+            // A restored session brings its archived group back.
+            if (!archived && entry && entry.group) await restore(entry.group);
+        } catch (error) {
+            fail(archived ? "Could not archive the session" : "Could not restore the session", error);
+        }
+    }
+
+    /** Moves the session into a group and archives it: it leaves the sidebar but stays in its group here. @param {string} id */
+    async function fileAway(id) {
+        await ready();
+        const entry = index.get(id);
+        const current = entry && entry.group;
+        const picked = await pickGroup({ title: "File session away in", current, allowNone: false });
+        if (!picked) return;
+        try {
+            if (picked !== current) await writeSessionGroup(id, picked);
+            await remember(picked);
+        } catch (error) {
+            return fail("Could not file the session away", error);
+        }
+        await setArchived(id, true);
+    }
+
+    /**
+     * Archives the group with its subgroups, and every session in them, after the user confirms. Not while a session
+     * inside is running or waiting for an answer.
+     * @param {string} path
+     */
+    async function archiveGroup(path) {
+        await ready();
+        if (missing()) return;
+        const name = groups.nameOf(path);
+        const sessions = inGroup(path);
+        const busy = sessions.filter((entry) => server.working(entry.id) || server.asking(entry.id));
+        if (busy.length > 0) {
+            const titles = busy.slice(0, 3).map((entry) => `“${entry.title}”`);
+            const more = busy.length > titles.length ? `, and ${busy.length - titles.length} more` : "";
+            Toast.Show({
+                variant: "error",
+                title: `Can't archive ${name} yet`,
+                description: `${groups.plural(busy.length, "session", "sessions")} inside ${busy.length === 1 ? "is" : "are"} running: ${titles.join(", ")}${more}. Archive the group once ${busy.length === 1 ? "it finishes" : "they finish"}.`,
+            });
+            return;
+        }
+        const live = sessions.filter((entry) => !entry.archived);
+        if (live.length > 0) {
+            const ok = await Dialog.ConfirmAsync({
+                title: `Archive ${name}${on()}?`,
+                body: `The group, its subgroups and the ${groups.plural(live.length, "session", "sessions")} inside are archived, and their tabs close. You can restore the group later, then restore each session you want back from its own menu.`,
+                confirmLabel: "Archive group",
+            });
+            if (!ok) return;
+        }
+        await forEachSession(
+            live.map((entry) => entry.id),
+            `Archiving ${name}…`,
+            (id) => writeArchived(id, true),
+        );
+        try {
+            await settings.api.archive({ archive: [path], restore: [] });
+        } catch (error) {
+            fail("Could not archive the group", error);
+        }
+    }
+
+    /** Brings the group back from the archive. Its sessions are restored one by one, from their own menus. @param {string} path */
+    async function restoreGroup(path) {
+        await ready();
+        if (missing()) return;
+        try {
+            await restore(path);
+            expand(path);
+        } catch (error) {
+            fail("Could not restore the group", error);
+        }
+    }
+
+    /** @param {string} path */
+    async function deleteGroup(path) {
+        await ready();
+        const affected = inGroup(path);
+        const parent = groups.parentOf(path);
+        const ok = await Dialog.ConfirmAsync({
+            title: `Delete group ${groups.nameOf(path)}${on()}?`,
+            body:
+                affected.length === 0
+                    ? "The group is empty."
+                    : `${groups.plural(affected.length, "session", "sessions")} inside will move to ${parent ? groups.nameOf(parent) : "Ungrouped"}. No session is deleted.`,
+            confirmLabel: "Delete group",
+            destructive: true,
+        });
+        if (!ok) return;
+        await forEachSession(
+            affected.map((entry) => entry.id),
+            `Deleting ${groups.nameOf(path)}…`,
+            (id) => writeSessionGroup(id, parent),
+        );
+        try {
+            if (!settings.missing()) await settings.api.remove(path);
+        } catch (error) {
+            fail("Could not delete the group", error);
+        }
+        prefs.update((draft) => {
+            draft.collapsed = draft.collapsed.filter((entry) => !groups.within(entry, path));
+        });
+    }
+
+    /** Finished since last viewed, or marked unread here. @param {SessionEntry} entry */
+    const unread = (entry) => groups.isUnread(entry) || isMarkedUnread(entry.id);
+
+    return {
+        key: server.key,
+        data: server,
+        name: server.name,
+        knownGroups,
+        isGroupArchived,
+        folderFor,
+        home: () => settings.home(),
+        /**
+         * Sessions the sidebar shows as unread: waiting for an answer, or unread and not working. Archived ones only
+         * while archived ones are shown.
+         */
+        unreadCount: () =>
+            index
+                .entries()
+                .filter(
+                    (entry) =>
+                        (showArchived() || !entry.archived) &&
+                        (server.asking(entry.id) || (unread(entry) && !server.working(entry.id))),
+                ).length,
+        open,
+        newSession,
+        renameSession,
+        deleteSession,
+        move,
+        moveWithPicker,
+        setArchived,
+        fileAway,
+        newGroup,
+        editGroup,
+        archiveGroup,
+        restoreGroup,
+        deleteGroup,
+        unread,
+        /** @param {string} id */
+        working: (id) => server.working(id),
+        /** @param {string} id */
+        asking: (id) => server.asking(id),
+        /** At least one session is working, other than waiting for an answer. */
+        anyWorking: () => index.entries().some((entry) => server.working(entry.id) && !server.asking(entry.id)),
+        /** @param {string} id */
+        markUnread: (id) => setMarked(id, true),
+        markRead,
+        /** Clears the user's unread mark, as opening the session does. @param {string} id */
+        clearMark: (id) => setMarked(id, false),
+        /** @param {string} key */
+        isCollapsed: (key) => prefs.collapsed().includes(key),
+        /** @param {string} key */
+        toggleCollapsed(key) {
+            prefs.update((draft) => {
+                const at = draft.collapsed.indexOf(key);
+                if (at >= 0) draft.collapsed.splice(at, 1);
+                else draft.collapsed.push(key);
+            });
+        },
+    };
+}
+
+/**
+ * Every shown server's actions, and what the sidebar, the session header and the commands share across servers.
+ * @param {import("./state").World} world
+ * @param {Omit<Shared, "prefs" | "multiple" | "open" | "current">} services
+ */
+function createActions(world, services) {
+    const { prefs } = world;
+    /** @type {Map<string, { data: ServerData, actions: ServerActions }>} */
+    const cache = new Map();
+
+    /** @type {Shared} */
+    const shared = Object.assign({}, services, {
+        prefs,
+        multiple: () => world.servers().length > 1,
+        open: world.open,
+        current: world.current,
+    });
+
+    /** Every shown server's actions, the app's own server first. @returns {ServerActions[]} */
+    function list() {
+        return world.servers().map((data) => {
+            let cached = cache.get(data.key);
+            if (!cached || cached.data !== data) {
+                cached = { data, actions: createServerActions(shared, data, serverPrefs(prefs, data.key, data.builtin)) };
+                cache.set(data.key, cached);
+            }
+            return cached.actions;
+        });
+    }
+
+    /** @param {string} key */
+    const forServer = (key) => list().find((server) => server.key === key);
+
+    return {
+        list,
+        forServer,
+        multiple: shared.multiple,
+        /** The server the session is on, else the app's own: where a new group goes. */
+        target() {
+            const current = world.current();
+            return (current && forServer(current.server)) || list()[0];
+        },
+        /** Loads every shown server's sessions, subagents and groups again. */
+        refresh() {
+            for (const server of list()) {
+                server.data.index.refresh();
+                server.data.subagents.refresh();
+                server.data.settings.refresh();
+            }
+        },
+        refreshing: () => list().some((server) => server.data.index.refreshing()),
+        /** @param {string} key */
+        isServerCollapsed: (key) => prefs.get().collapsedServers.includes(key),
+        /** @param {string} key */
+        toggleServerCollapsed(key) {
+            prefs.update((draft) => {
+                const at = draft.collapsedServers.indexOf(key);
+                if (at >= 0) draft.collapsedServers.splice(at, 1);
+                else draft.collapsedServers.push(key);
+            });
+        },
+        showArchived: () => prefs.get().showArchived,
+        toggleArchived() {
+            prefs.update((draft) => {
+                draft.showArchived = !draft.showArchived;
+            });
+        },
+    };
+}
+
+/** @typedef {ReturnType<typeof createServerActions>} ServerActions */
+/** @typedef {ReturnType<typeof createActions>} Actions */
+
+module.exports = { createActions, createServerActions };

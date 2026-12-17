@@ -1,0 +1,13 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "session-groups"
+name = "Session groups"
+version = "0.8.0"
+contract = "1.21"
+description = "A Session groups section in the left sidebar: sessions in groups and subgroups, with unread and running status, and each group's default folder and context"
+capabilities = ["server-write"]
+authors = ["Oleksii Chekulaiev"]
+homepage = "https://github.com/achekulaev/opencode-desktop-session-groups#readme"
+license = "MIT"
+
+[[stores]]
+name = "prefs"

@@ -1,0 +1,263 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { load, find, texts, flush, signal } = require("./host.cjs");
+const { scenes, sceneProblems } = require("../gui/scenes.js");
+
+/** The texts of each row, joined. @param {any[]} rows */
+const lines = (rows) => rows.map((row) => texts(row).join(" "));
+
+test("every demo scene names sessions and groups that exist", () => {
+    assert.deepEqual(scenes.flatMap(sceneProblems), []);
+});
+
+test("every demo scene draws every row", async () => {
+    for (const scene of scenes) {
+        const host = load({ demo: scene.id });
+        await flush();
+        const { rows } = host.section();
+        assert.ok(rows.length > 0, `${scene.id} shows rows`);
+    }
+});
+
+test("the overview scene shows groups, collapsed groups and the current session", async () => {
+    const host = load({ demo: "overview" });
+    await flush();
+    const { rows, list } = host.section();
+    const shown = lines(rows);
+    assert.ok(shown.some((line) => line.startsWith("Acme Store")));
+    assert.ok(shown.some((line) => line.startsWith("Checkout")));
+    assert.ok(shown.some((line) => line.startsWith("Fix rounding in invoice totals")));
+    // Its subagents show, since the scene expands it.
+    assert.ok(shown.some((line) => line.startsWith("Run the checkout tests")));
+    // Collapsed groups hide their sessions; the archived ones are hidden too.
+    assert.ok(shown.some((line) => line.startsWith("Mobile app")));
+    assert.ok(!shown.some((line) => line.startsWith("Push notification opt-in screen")));
+    assert.ok(!shown.some((line) => line.startsWith("Coupon codes apply twice")));
+    // The current session's row scrolls into view, and it's drawn as selected.
+    const current = shown.findIndex((line) => line.startsWith("Weekly dependency updates"));
+    assert.equal(list.props.scrollToIndex, current);
+    assert.equal(find(rows[current], (item) => item.type === "frame").props.fill, "surface-press");
+});
+
+test("search finds sessions, groups and subagents", async () => {
+    const host = load({ demo: "search" });
+    await flush();
+    const shown = lines(host.section().rows);
+    assert.ok(shown.some((line) => line.startsWith("Run the checkout tests")));
+    assert.ok(shown.some((line) => line.startsWith("Add tests for the cart screen")));
+    assert.ok(!shown.some((line) => line.startsWith("Triage new issues")));
+});
+
+test("server sections say when a server isn't connected or has no plugin", async () => {
+    const host = load({ demo: "server-states" });
+    await flush();
+    const shown = lines(host.section().rows);
+    assert.ok(shown.some((line) => line.includes("Not connected")));
+    assert.ok(shown.some((line) => line.includes("The plugin isn’t installed on this server")));
+});
+
+test("a hovered row shows its menu button, and the menu runs what's picked", async () => {
+    /** @type {any} */
+    let opened;
+    const host = load({
+        demo: "overview",
+        services: {
+            Menu: {
+                OpenAsync: async (/** @type {any} */ spec) => {
+                    opened = spec;
+                    return spec.items.find((/** @type {any} */ item) => item.title === "Mark as unread").id;
+                },
+            },
+        },
+    });
+    await flush();
+    let { rows } = host.section();
+    const at = lines(rows).findIndex((line) => line.startsWith("Retry failed payment webhooks"));
+    find(rows[at], (item) => item.type === "frame").props.onHover({ entered: true });
+    rows = host.section().rows;
+    const button = find(rows[at], (item) => item.type === "iconButton");
+    assert.equal(button.props.icon, "outline-dots");
+    await button.props.onPress();
+    await flush();
+    assert.equal(opened.anchorKey, button.props.key);
+    // Marked unread, its title turns dark.
+    const title = find({ children: host.section().rows }, (item) => item.type === "text" && item.content === "Retry failed payment webhooks");
+    assert.equal(title.props.color, "text-chrome");
+});
+
+/** A server's answer. @param {any} json */
+const ok = (json) => ({ ok: true, status: 200, json, text: JSON.stringify(json) });
+
+/** @param {Record<string, any>} [extra] More sessions, by id. */
+function liveServer(extra = {}) {
+    const now = Date.now();
+    /** @type {Record<string, any>} */
+    const sessions = Object.assign({
+        ses_1: {
+            id: "ses_1",
+            title: "Fix the login bug",
+            time: { created: now - 9000, busy: now - 8000, idle: now - 7000, viewed: now - 7000 },
+            metadata: { "session-groups": { group: "Work" } },
+            location: { directory: "/Users/me/work" },
+            tokens: { input: 10, output: 10 },
+        },
+        ses_2: {
+            id: "ses_2",
+            title: "Explore the code",
+            time: { created: now - 5000, busy: now - 4000, idle: now - 3000 },
+            location: { directory: "/Users/me" },
+            tokens: { input: 10, output: 10 },
+        },
+    }, extra);
+    /** @type {{ method: string, path: string, body: any }[]} */
+    const requests = [];
+    /** @type {Record<string, ReturnType<typeof signal>>} */
+    const events = {};
+    const Server = {
+        EncodeUri: encodeURIComponent,
+        OnEvent: (/** @type {string} */ prefix) => (events[prefix] = events[prefix] || signal()),
+        RequestAsync: async (/** @type {string} */ method, /** @type {string} */ path, /** @type {any} */ body) => {
+            requests.push({ method, path, body });
+            if (path.startsWith("/api/session?parentID=null")) return ok({ data: Object.values(sessions), cursor: {} });
+            if (path.startsWith("/api/session?")) return ok({ data: [], cursor: {} });
+            if (path === "/api/session/active") return ok({ data: {} });
+            const id = /^\/api\/session\/([^/?]+)/.exec(path);
+            if (id && method === "GET" && !path.includes("/form")) return ok({ data: sessions[id[1]] });
+            if (path.includes("/form")) return ok({ data: [] });
+            if (method === "PATCH") {
+                if (body.metadata && id) sessions[id[1]].metadata = body.metadata;
+                return { ok: true, status: 204, text: "" };
+            }
+            return { ok: false, status: 404, text: "Not found" };
+        },
+        RpcAsync: async (/** @type {string} */ _id, /** @type {string} */ method) =>
+            method === "list"
+                ? ok({ output: { groups: [{ path: "Work", directory: "/Users/me/work" }, { path: "Empty" }], home: "/Users/me" } })
+                : ok({ output: {} }),
+    };
+    const Servers = {
+        List: () => [{ key: "local", name: "This Mac", state: "ready", isLocal: true, current: true }],
+        Changed: signal(),
+        Current: () => "local",
+    };
+    return { services: { Server, Servers }, requests, events };
+}
+
+test("the live sidebar loads sessions and groups, follows events and moves dropped sessions", async () => {
+    const server = liveServer();
+    const host = load({ services: server.services });
+    await flush();
+    let shown = lines(host.section().rows);
+    assert.deepEqual(
+        shown.map((line) => line.split(" ")[0]),
+        ["Empty", "Work", "Fix", "Ungrouped", "Explore"],
+    );
+    // A run starting shows the session's spinner.
+    server.events["session."].Fire({ type: "session.execution.started", data: { sessionID: "ses_2" }, serverId: "local" });
+    let { rows } = host.section();
+    const explore = shown.findIndex((line) => line.startsWith("Explore"));
+    assert.ok(find(rows[explore], (item) => item.type === "loader"));
+    // Dropping it on Empty moves it there.
+    const empty = find(rows[0], (item) => item.type === "dropZone");
+    empty.props.onDrop({ data: "ses_2", placement: "inside" });
+    await flush();
+    const patch = server.requests.find((request) => request.method === "PATCH");
+    assert.deepEqual(patch && patch.body, { metadata: { "session-groups": { group: "Empty" } } });
+    shown = lines(host.section().rows);
+    assert.ok(shown[1].startsWith("Explore"));
+});
+
+test("the session header shows the session's group", async () => {
+    const server = liveServer();
+    const host = load({
+        services: Object.assign(server.services, {
+            Sessions: {
+                Routed: () => ({ id: "ses_1", serverId: "local" }),
+                RoutedChanged: signal(),
+                Get: () => ({ id: "ses_1", serverId: "local" }),
+            },
+        }),
+    });
+    await flush();
+    const slot = host.slots.find((item) => item.at === "session.header");
+    const button = slot.render(host.view, { sessionId: "ses_1" });
+    assert.equal(button.type, "button");
+    assert.equal(button.props.text, "Work");
+    const remove = host.commands.find((command) => command.id === "remove");
+    assert.equal(remove.enabled(), true);
+});
+
+test("a title stays dark for 15 minutes after its session last did something", async () => {
+    const host = load({ demo: "subagents" });
+    await flush();
+    const rows = { children: host.section().rows };
+    /** @param {string} title */
+    const colorOf = (title) => find(rows, (item) => item.type === "text" && item.content === title).props.color;
+    assert.equal(colorOf("Weekly dependency updates"), "text-chrome");
+    assert.equal(colorOf("Retry failed payment webhooks"), "text-faint");
+});
+
+test("a group shows a spinner while a session in a subgroup runs, open or collapsed", async () => {
+    const now = Date.now();
+    const server = liveServer({
+        ses_3: {
+            id: "ses_3",
+            title: "Draft the client report",
+            time: { created: now - 9000, busy: now - 8000, idle: now - 7000, viewed: now - 7000 },
+            metadata: { "session-groups": { group: "Work/Client" } },
+            location: { directory: "/Users/me/work" },
+            tokens: { input: 10, output: 10 },
+        },
+    });
+    const host = load({ services: server.services });
+    await flush();
+    server.events["session."].Fire({ type: "session.execution.started", data: { sessionID: "ses_3" }, serverId: "local" });
+    const { rows } = host.section();
+    const work = lines(rows).findIndex((line) => line.startsWith("Work"));
+    assert.ok(find(rows[work], (item) => item.type === "loader"), "Work shows its subgroup's spinner");
+});
+
+/** How tall the rows are, as the list lays them out. @param {any[]} rows */
+const rowsHeight = (rows) => rows.reduce((sum, row) => sum + row.props.h, 0) + 2 * (rows.length - 1);
+
+/** Drags the line under the list to make the list `height` tall. @param {any} host @param {number} height */
+function dragLine(host, height) {
+    const { root, list } = host.section();
+    const grip = find(root, (item) => item.props && item.props.key === "sg-grip");
+    grip.props.onDrag({ phase: "down" });
+    grip.props.onDrag({ phase: "move", dy: height - list.props.h });
+    grip.props.onDrag({ phase: "up" });
+}
+
+/** Presses the row that starts with `title`. @param {any} host @param {string} title */
+function pressRow(host, title) {
+    const { rows } = host.section();
+    const at = lines(rows).findIndex((line) => line.startsWith(title));
+    find(rows[at], (item) => item.type === "frame").props.onPress();
+}
+
+test("the line under the list stays where it was dragged, and only rows that outgrow it push it down", async () => {
+    const host = load({ demo: "overview" });
+    await flush();
+    const fits = rowsHeight(host.section().rows);
+    // Room to spare: collapsing and expanding a group leaves the line where it is.
+    dragLine(host, fits + 100);
+    assert.equal(host.section().list.props.h, fits + 100);
+    pressRow(host, "Checkout");
+    assert.ok(rowsHeight(host.section().rows) < fits);
+    assert.equal(host.section().list.props.h, fits + 100);
+    pressRow(host, "Checkout");
+    assert.equal(host.section().list.props.h, fits + 100);
+    // No room to spare: expanding a group pushes the line down, and collapsing it brings the line back.
+    dragLine(host, fits);
+    pressRow(host, "Mobile app");
+    const grown = rowsHeight(host.section().rows);
+    assert.ok(grown > fits);
+    assert.equal(host.section().list.props.h, grown);
+    pressRow(host, "Mobile app");
+    assert.equal(host.section().list.props.h, fits);
+    // Dragged shorter than its rows, the list scrolls, and expanding a group doesn't move the line.
+    dragLine(host, 200);
+    pressRow(host, "Mobile app");
+    assert.equal(host.section().list.props.h, 200);
+});

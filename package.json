@@ -1,14 +1,14 @@
 {
   "name": "opencode-desktop-session-groups",
-  "version": "0.7.0",
-  "description": "OpenCode Desktop plugin: a Sessions side panel that keeps your sessions in groups and subgroups, with unread and running status",
+  "version": "0.8.0",
+  "description": "OpenCode Desktop plugin: a Session groups section in the left sidebar that keeps your sessions in groups and subgroups, with unread and running status",
   "keywords": [
     "opencode",
     "opencode-plugin",
     "opencode-desktop",
     "sessions",
     "groups",
-    "side-panel"
+    "sidebar"
   ],
   "license": "MIT",
   "author": "Oleksii Chekulaiev (https://github.com/achekulaev)",
@@ -23,28 +23,25 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./gui-experimental": "./dist/gui-experimental.cjs"
+    "./gui-experimental": "./gui/plugin.toml"
   },
   "files": [
     "src",
-    "dist"
+    "gui",
+    "!gui/tsconfig.json"
   ],
   "scripts": {
-    "build": "vite build",
-    "dev": "vite build --watch",
-    "demo": "vite build --mode demo",
-    "typecheck": "tsc --noEmit",
-    "prepublishOnly": "npm run typecheck && npm run build"
+    "build": "node scripts/demo.mjs off",
+    "demo": "node scripts/demo.mjs on",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p gui",
+    "test": "node --test \"test/*.test.cjs\"",
+    "prepublishOnly": "npm run typecheck && npm test && node scripts/demo.mjs check"
   },
   "dependencies": {
-    "@opencode/plugin": "2.4.1"
+    "@opencode/plugin": "2.6.1"
   },
   "devDependencies": {
     "@types/node": "18.19.130",
-    "effect": "4.1.0",
-    "solid-js": "^1.9.20",
-    "typescript": "^5.9.3",
-    "vite": "^6.4.6",
-    "vite-plugin-solid": "^2.11.17"
+    "typescript": "^5.9.3"
   }
 }

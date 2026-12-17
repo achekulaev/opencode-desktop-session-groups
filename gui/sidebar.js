@@ -1,0 +1,1097 @@
+// The Session groups section of the left sidebar: a search field and buttons, then each server's groups and sessions
+// as the rows of one list, which scrolls within a height the user drags. And the group button in the session header.
+
+const ui = require("@opencode/ui");
+const groups = require("./groups");
+const { UNGROUPED, HEIGHT } = require("./prefs");
+const { MAX_DEPTH } = require("./server");
+
+/** A row's height, as the app's own sidebar rows. */
+const ROW = 28;
+const GAP = 2;
+/** Groups and sessions step in this much per level, so a session's status sits where a subgroup's folder would. */
+const INDENT = 16;
+/** A line about a server's section, such as the plugin missing there. */
+const NOTE = 34;
+/** A message in place of rows, such as how to make the first group. */
+const MESSAGE = 52;
+/** The rule between server sections. */
+const SEPARATOR = 9;
+const MINUTE = 60000;
+const DAY = 24 * 60 * MINUTE;
+const WEEK = 7 * DAY;
+/** How long a session's title stays dark after it last did something. */
+const FRESH = 15 * MINUTE;
+/** How long typing pauses before the search asks the servers for matching subagents, in seconds. */
+const SEARCH_DELAY = 0.25;
+const SEARCH_KEY = "sg-search";
+
+const FRAME = Object.freeze({
+    direction: "row",
+    w: "full",
+    h: ROW,
+    pl: 4,
+    pr: 6,
+    gap: 6,
+    align: "center",
+    radius: 6,
+    hover: "surface-hover",
+    press: "surface-press",
+    hoverTransition: "instant",
+    helpSide: "right",
+    shrink: false,
+});
+const SELECTED = Object.freeze({ fill: "surface-press", hover: "surface-press" });
+const SLOT = Object.freeze({ w: 16, h: 16, center: true, shrink: false });
+const TITLE = Object.freeze({ size: 13, weight: "regular", lineHeight: 18, noWrap: true, truncate: true, grow: 1, shrink: true, minW: 0 });
+const NAME = Object.freeze({ size: 13, weight: "medium", lineHeight: 18, noWrap: true, truncate: true, shrink: true, minW: 0 });
+const META = Object.freeze({ size: 11, weight: "regular", lineHeight: 16, tabular: true, noWrap: true, shrink: false });
+const PROJECT = Object.freeze({ size: 11, weight: "regular", lineHeight: 16, noWrap: true, truncate: true, shrink: true, minW: 0, maxW: 90, color: "text-faint" });
+const NOTE_TEXT = Object.freeze({ size: 12, lineHeight: 16, color: "text-faint", wrap: true, maxLines: 2 });
+const MESSAGE_TEXT = Object.freeze({ size: 12, lineHeight: 16, color: "text-muted", wrap: true, maxLines: 3 });
+const COUNT = Object.freeze({ minW: 18, h: 18, px: 5, radius: 9, center: true, shrink: false });
+const COUNT_TEXT = Object.freeze({ size: 11, lineHeight: 18, tabular: true, noWrap: true });
+const DOT = Object.freeze({ w: 7, h: 7, radius: 3.5 });
+const IDLE = Object.freeze({ w: 6, h: 6, radius: 3, fill: "text-faint", opacity: 0.35 });
+/** @param {UiIconButtonProps} props */
+const tool = (props) => ui.iconButton(Object.assign({ size: "small", variant: "ghost", shrink: false }, props));
+
+/** A short age, as the sidebar shows it: now, 5m, 3h, 2d, then a date. @param {number} time @param {number} now @param {string} locale */
+function age(time, now, locale) {
+    const elapsed = Math.max(0, now - time);
+    if (elapsed < MINUTE) return "now";
+    if (elapsed < 60 * MINUTE) return `${Math.floor(elapsed / MINUTE)}m`;
+    if (elapsed < DAY) return `${Math.floor(elapsed / (60 * MINUTE))}h`;
+    if (elapsed < WEEK) return `${Math.floor(elapsed / DAY)}d`;
+    const date = new Date(time);
+    const sameYear = date.getFullYear() === new Date(now).getFullYear();
+    return date.toLocaleDateString(locale, sameYear ? { month: "short", day: "numeric" } : { year: "numeric", month: "short" });
+}
+
+/**
+ * An age's look: bold in the text colour for 5 minutes, then plain until 15, in muted text for the rest of the day, and
+ * faded once it's a date.
+ * @param {number} time @param {number} now
+ * @returns {UiTextProps}
+ */
+function recency(time, now) {
+    const elapsed = Math.max(0, now - time);
+    if (elapsed < 5 * MINUTE) return { color: "text-chrome", weight: "semibold" };
+    if (elapsed < 15 * MINUTE) return { color: "text-chrome" };
+    if (elapsed < DAY) return { color: "text-muted" };
+    if (elapsed >= WEEK) return { color: "text-weaker" };
+    return { color: "text-faint" };
+}
+
+/** The nodes that are there. @param {(UiNode | null | undefined | false)[]} nodes @returns {UiNode[]} */
+const compact = (nodes) => /** @type {UiNode[]} */ (nodes.filter(Boolean));
+
+/**
+ * @typedef {import("./actions").ServerActions} ServerActions
+ * @typedef {import("./groups").SessionEntry} SessionEntry
+ * @typedef {import("./groups").GroupNode} GroupNode
+ * @typedef {{ title: string, icon?: IconName, danger?: boolean, run: () => void }} MenuItem
+ * @typedef {MenuItem | "separator"} MenuLine
+ */
+
+/**
+ * One row of the list. `height` is what the row takes, for the list's own height.
+ * @typedef {{ key: string, height: number, kind: string, [field: string]: any }} Row
+ */
+
+/**
+ * @param {WindowContext} ctx
+ * @param {{ world: import("./state").World, actions: import("./actions").Actions, changed: ScriptSignal<[]> }} deps
+ */
+function createSidebar(ctx, deps) {
+    const { world, actions, changed } = deps;
+    const Menu = ctx.GetService("Menu");
+    const App = ctx.GetService("App");
+    const notify = () => changed.Fire();
+
+    // ---- What the list shows, besides the data ---------------------------------------------------------------------
+
+    const search = ctx.CreateEditor("");
+    let query = "";
+    /** @type {TaskHandle | undefined} */
+    let searchTask;
+    let searchRun = 0;
+
+    /** Redraws rows without building the list again: hovering, a menu opening. */
+    const hover = /** @type {ScriptSignal<[]>} */ (ctx.CreateSignal());
+    /** @type {string | undefined} */
+    let hovered;
+    /** The row whose menu is open: it stays as hovered until the menu closes. @type {string | undefined} */
+    let menuFor;
+
+    /** The list's height while the user drags the line under it; undefined otherwise. @type {number | undefined} */
+    let dragging;
+    let dragStart = 0;
+    let gripHovered = false;
+    /**
+     * The list's height: where the line under it sits. It starts at the height the user left it at, and only rows
+     * that outgrow it push it down. Undefined until the first render.
+     * @type {number | undefined}
+     */
+    let lineAt;
+    /** What the line was last placed for: the rows' height, whether they were loading, and the saved height. */
+    let placed = { total: 0, loading: true, rest: 0 };
+
+    /** The current session's row, to scroll into view once it shows. @type {string | undefined} */
+    let reveal;
+
+    let now = Date.now();
+    const tick = () => {
+        now = Date.now();
+        notify();
+        task.delay(60, tick);
+    };
+    task.delay(60, tick);
+
+    search.Changed.Connect((text) => setQuery(text));
+    search.KeyPressed.Connect((key) => {
+        if (key === "Escape" && query) search.SetText("");
+    });
+
+    /** @param {string} text */
+    function setQuery(text) {
+        if (text === query) return;
+        query = text;
+        notify();
+        if (searchTask) task.cancel(searchTask);
+        searchTask = undefined;
+        const term = text.trim();
+        if (!term) return;
+        const run = ++searchRun;
+        // Subagents aren't in the index, so a search also asks the servers for matching ones.
+        searchTask = task.delay(SEARCH_DELAY, () => {
+            for (const server of actions.list()) void server.data.subagents.search(term, () => run !== searchRun);
+        });
+    }
+
+    world.CurrentChanged.Connect(() => {
+        const current = world.current();
+        reveal = current ? sessionKey(current.server, current.id) : undefined;
+        if (!current) return;
+        // The current session is a subagent: find the subagents above it, to show it under its root session.
+        const server = actions.forServer(current.server);
+        if (server)
+            void server.data.index.ensure().then(() => {
+                if (!server.data.index.get(current.id)) return server.data.subagents.trace(current.id);
+            });
+    });
+    {
+        const current = world.current();
+        if (current) reveal = sessionKey(current.server, current.id);
+    }
+
+    /** @param {string} server @param {string} id */
+    function sessionKey(server, id) {
+        return `s\n${server}\n${id}`;
+    }
+
+    /** @param {string} key @param {boolean} entered */
+    function setHovered(key, entered) {
+        const next = entered ? key : hovered === key ? undefined : hovered;
+        if (next === hovered) return;
+        hovered = next;
+        hover.Fire();
+    }
+
+    /**
+     * Opens a row's menu beside its ⋯ button, or where the user right-clicked.
+     * @param {string} key
+     * @param {string} label
+     * @param {MenuLine[]} lines
+     * @param {{ anchorKey?: string, x?: number, y?: number }} where
+     */
+    async function openMenu(key, label, lines, where) {
+        /** @type {MenuEntry[]} */
+        const items = [];
+        /** @type {Map<string, () => void>} */
+        const runs = new Map();
+        lines.forEach((line, at) => {
+            if (line === "separator") return void items.push({ kind: "separator" });
+            const id = String(at);
+            runs.set(id, line.run);
+            items.push({ id, title: line.title, icon: line.icon, danger: line.danger });
+        });
+        menuFor = key;
+        hover.Fire();
+        try {
+            /** @type {MenuOpenSpec} */
+            const spec = Object.assign({ items, label, side: /** @type {Side} */ ("bottom"), align: /** @type {Align} */ ("end") }, where);
+            const picked = await Menu.OpenAsync(spec);
+            const run = picked ? runs.get(picked) : undefined;
+            if (run) run();
+        } finally {
+            if (menuFor === key) {
+                menuFor = undefined;
+                hover.Fire();
+            }
+        }
+    }
+
+    // ---- Building the rows -----------------------------------------------------------------------------------------
+
+    /**
+     * One server's groups and sessions, for one build of the list.
+     * @param {ServerActions} server
+     * @param {string} needle
+     */
+    function serverView(server, needle) {
+        const { index, subagents } = server.data;
+        const searching = needle.length > 0;
+        const current = world.current();
+        const here = current && current.server === server.key ? current.id : undefined;
+        const showArchived = actions.showArchived();
+
+        /**
+         * The subagents from a root session down to the given one, top first, with that root session. Undefined for a
+         * root session, and while part of the line is unknown.
+         * @param {string} id
+         */
+        function lineOf(id) {
+            /** @type {string[]} */
+            const line = [];
+            for (let entry = subagents.get(id); entry && line.length < MAX_DEPTH; entry = subagents.get(entry.parentID)) {
+                line.unshift(entry.id);
+                if (index.get(entry.parentID)) return { root: entry.parentID, line };
+            }
+            return undefined;
+        }
+
+        /** Subagents whose titles match the search, with the subagents above them, by their root session. @type {Map<string, string[]>} */
+        const matches = new Map();
+        if (searching)
+            for (const entry of subagents.entries()) {
+                if (!entry.title.toLowerCase().includes(needle)) continue;
+                const found = lineOf(entry.id);
+                if (found) matches.set(found.root, (matches.get(found.root) || []).concat(found.line));
+            }
+
+        /** Subagents that show under a collapsed session: the line down to the current session, and to search matches. */
+        const pinned = new Set(Array.from(matches.values()).flat());
+        const line = here ? lineOf(here) : undefined;
+        if (line) line.line.forEach((id) => pinned.add(id));
+
+        /** Waiting for an answer and unread first, then running, then the rest, each as its row shows it. @param {SessionEntry} entry */
+        const rank = (entry) => (server.asking(entry.id) ? 0 : server.working(entry.id) ? 1 : server.unread(entry) ? 0 : 2);
+
+        /** @param {string} path */
+        const groupMatches = (path) =>
+            path
+                .toLowerCase()
+                .split("/")
+                .some((name) => name.includes(needle));
+
+        // While searching, a root session also shows for its matching subagents.
+        const sessions = index
+            .entries()
+            .filter((entry) =>
+                searching
+                    ? entry.title.toLowerCase().includes(needle) ||
+                      groups.basename(entry.directory).toLowerCase().includes(needle) ||
+                      (entry.group !== undefined && groupMatches(entry.group)) ||
+                      matches.has(entry.id)
+                    : showArchived || !entry.archived,
+            );
+        // An archived group still shows while it holds a session that isn't archived, such as one restored in the app.
+        const known = server.knownGroups();
+        const paths = searching || showArchived ? known : known.filter((path) => !server.isGroupArchived(path));
+        const tree = groups.buildTree(
+            paths,
+            sessions,
+            searching ? { prune: true, keep: (path) => groupMatches(groups.nameOf(path)), rank } : { rank },
+        );
+
+        /** @param {string} key */
+        const expanded = (key) => searching || !server.isCollapsed(key);
+
+        /** Unread as its row shows it: a working session shows its spinner instead, and one waiting for an answer counts. @param {SessionEntry} entry */
+        const shownUnread = (entry) => server.asking(entry.id) || (server.unread(entry) && !server.working(entry.id));
+        /** @param {GroupNode} node @returns {boolean} */
+        const anyUnread = (node) => node.sessions.some(shownUnread) || node.groups.some(anyUnread);
+        /** @param {GroupNode} node */
+        const ownWorking = (node) => node.sessions.some((entry) => server.working(entry.id));
+        /** @param {GroupNode} node @returns {boolean} */
+        const anyWorking = (node) => ownWorking(node) || node.groups.some(anyWorking);
+        /** @param {GroupNode} node */
+        const ownAsking = (node) => node.sessions.some((entry) => server.asking(entry.id));
+        /** @param {GroupNode} node @returns {boolean} */
+        const anyAsking = (node) => ownAsking(node) || node.groups.some(anyAsking);
+
+        const empty = tree.roots.length === 0 && tree.ungrouped.length === 0;
+
+        /** Everything the server's section holds, summed up as a collapsed group's row shows it. */
+        const summary = () => ({
+            count: tree.roots.reduce((sum, node) => sum + node.count, 0) + tree.ungrouped.length,
+            unread: tree.roots.some(anyUnread) || tree.ungrouped.some(shownUnread),
+            working: tree.roots.some(anyWorking) || tree.ungrouped.some((entry) => server.working(entry.id)),
+            asking: tree.roots.some(anyAsking) || tree.ungrouped.some((entry) => server.asking(entry.id)),
+        });
+
+        /** @param {Row[]} rows @param {string} parent @param {number} depth */
+        function pushSubagents(rows, parent, depth) {
+            const all = subagents.childrenOf(parent);
+            const shown = subagents.isExpanded(parent) ? all : all.filter((entry) => pinned.has(entry.id));
+            for (const entry of shown) {
+                rows.push({ key: sessionKey(server.key, entry.id), height: ROW, kind: "subagent", server, entry, depth, here });
+                pushSubagents(rows, entry.id, depth + 1);
+            }
+        }
+
+        /** @param {Row[]} rows @param {SessionEntry} entry @param {number} depth */
+        function pushSession(rows, entry, depth) {
+            rows.push({ key: sessionKey(server.key, entry.id), height: ROW, kind: "session", server, entry, depth, here, searching });
+            pushSubagents(rows, entry.id, depth + 1);
+        }
+
+        /** @param {Row[]} rows @param {GroupNode} node @param {number} depth */
+        function pushGroup(rows, node, depth) {
+            const open = expanded(node.path);
+            // A group shows what runs or waits anywhere inside it, open or collapsed.
+            rows.push({
+                key: `g\n${server.key}\n${node.path}`,
+                height: ROW,
+                kind: "group",
+                server,
+                node,
+                depth,
+                open,
+                working: anyWorking(node),
+                asking: anyAsking(node),
+                // A collapsed group hides its rows, so its count shows when anything inside is unread.
+                unread: !open && anyUnread(node),
+            });
+            if (!open) return;
+            for (const child of node.groups) pushGroup(rows, child, depth + 1);
+            for (const entry of node.sessions) pushSession(rows, entry, depth + 1);
+        }
+
+        /** @param {Row[]} rows */
+        function pushUngrouped(rows) {
+            const list = tree.ungrouped;
+            const open = expanded(UNGROUPED);
+            rows.push({
+                key: `u\n${server.key}`,
+                height: ROW,
+                kind: "ungrouped",
+                server,
+                count: list.length,
+                open,
+                working: list.some((entry) => server.working(entry.id)),
+                asking: list.some((entry) => server.asking(entry.id)),
+                unread: !open && list.some(shownUnread),
+            });
+            if (open) for (const entry of list) pushSession(rows, entry, 1);
+        }
+
+        /** @param {Row[]} rows */
+        function pushStatus(rows) {
+            if (index.status() === "error")
+                rows.push({ key: `e\n${server.key}`, height: ROW, kind: "error", server, message: index.error() || "" });
+            else rows.push({ key: `l\n${server.key}`, height: ROW, kind: "loading" });
+        }
+
+        /** The server's groups and sessions, as the list shows them while it shows one server. @param {Row[]} rows */
+        function pushBody(rows) {
+            if (index.status() !== "ready") return pushStatus(rows);
+            for (const node of tree.roots) pushGroup(rows, node, 0);
+            if (!searching && tree.roots.length === 0)
+                rows.push({
+                    key: `m\n${server.key}`,
+                    height: MESSAGE,
+                    kind: "message",
+                    text: "No groups yet. Make one with the folder button above, then drag sessions onto it or pick Move to group… in a session’s menu.",
+                });
+            if (!searching || tree.ungrouped.length > 0) pushUngrouped(rows);
+        }
+
+        /** The server's name, with its groups and sessions under it while it's open. @param {Row[]} rows @param {boolean} first */
+        function pushSection(rows, first) {
+            if (searching && empty) return;
+            if (!first) rows.push({ key: `-\n${server.key}`, height: SEPARATOR, kind: "separator" });
+            const open = searching || !actions.isServerCollapsed(server.key);
+            const sum = summary();
+            rows.push({
+                key: `srv\n${server.key}`,
+                height: ROW,
+                kind: "server",
+                server,
+                open,
+                count: sum.count,
+                working: sum.working,
+                asking: sum.asking,
+                unread: !open && sum.unread,
+            });
+            if (!open) return;
+            if (index.status() !== "ready") {
+                if (server.data.connected()) return pushStatus(rows);
+                rows.push({ key: `n\n${server.key}`, height: NOTE, kind: "note", text: "Not connected. Its sessions show once the app connects to it." });
+                return;
+            }
+            if (server.data.settings.missing() && !searching)
+                rows.push({
+                    key: `p\n${server.key}`,
+                    height: NOTE,
+                    kind: "note",
+                    text: "The plugin isn’t installed on this server, so its groups have no default folder or context.",
+                });
+            for (const node of tree.roots) pushGroup(rows, node, 0);
+            if (!searching || tree.ungrouped.length > 0) pushUngrouped(rows);
+        }
+
+        return { server, empty, here, pushBody, pushSection };
+    }
+
+    /** @type {{ version: string, rows: Row[] }} */
+    let built = { version: "", rows: [] };
+
+    /** The list's rows, built again only when the data, the prefs, the search or the clock changed. */
+    function rows() {
+        const version = `${changed.Version()}`;
+        if (built.version === version) return built.rows;
+        const needle = query.trim().toLowerCase();
+        const views = actions.list().map((server) => serverView(server, needle));
+        /** @type {Row[]} */
+        const list = [];
+        if (views.length === 0) list.push({ key: "loading", height: ROW, kind: "loading" });
+        else if (views.length === 1) views[0].pushBody(list);
+        else views.forEach((view, at) => view.pushSection(list, at === 0 || list.length === 0));
+        if (needle && views.every((view) => view.empty))
+            list.push({ key: "nothing", height: ROW, kind: "message", text: `Nothing matches “${query.trim()}”.` });
+        built = { version, rows: list };
+        return list;
+    }
+
+    // ---- Drawing the rows ------------------------------------------------------------------------------------------
+
+    /** @param {boolean} open */
+    const chevron = (open) => ui.icon(open ? "chevron-down" : "chevron-right", { size: 12, color: "icon-weak" });
+
+    /** Under the folder: a question mark while waiting for an answer, a spinner while working, else a dot. */
+    function statusMark(/** @type {{ asking: boolean, working: boolean, unread?: boolean, failed?: boolean }} */ state) {
+        if (state.asking) return ui.icon("help", { size: 14, color: "status-warning", label: "Waiting for your answer" });
+        if (state.working) return ui.loader({ size: 14, label: "Working" });
+        if (state.unread)
+            return ui.box(DOT, {
+                fill: state.failed ? "status-danger" : "accent",
+                role: "img",
+                label: state.failed ? "Unread, failed" : "Unread",
+            });
+        return ui.box(IDLE);
+    }
+
+    /** A group's session count, filled in the unread dot's colour while it hides unread sessions. @param {number} count @param {boolean} unread */
+    function countBadge(count, unread) {
+        return ui.box(COUNT, { fill: unread ? "accent" : "surface-2" }, [
+            ui.text(String(count), COUNT_TEXT, { color: unread ? "text-on-accent" : "text-faint" }),
+        ]);
+    }
+
+    /** The end of a group's row: its count, or a question mark or spinner in its place; on hover the count and the menu. */
+    function groupEnd(/** @type {Row} */ row, /** @type {boolean} */ hot, /** @type {() => void} */ menu, /** @type {string} */ label) {
+        const count = row.count > 0 ? countBadge(row.count, row.unread) : null;
+        if (hot) return [count, menuButton(row.key, label, menu)];
+        if (row.asking) return [ui.box(SLOT, [statusMark({ asking: true, working: false })])];
+        if (row.working) return [ui.box(SLOT, [statusMark({ asking: false, working: true })])];
+        return [count];
+    }
+
+    /** @param {string} key @param {string} label @param {() => void} open */
+    function menuButton(key, label, open) {
+        return ui.iconButton({
+            key: `${key}\nmenu`,
+            icon: "outline-dots",
+            label,
+            size: "small",
+            menuTrigger: true,
+            shrink: false,
+            h: 20,
+            w: 20,
+            onPress: open,
+        });
+    }
+
+    /** @param {string} key */
+    const menuAt = (key) => ({ anchorKey: `${key}\nmenu` });
+    /** @param {UiEvent} event */
+    const pointAt = (event) => ({ x: event.x, y: event.y });
+
+    /**
+     * The row's frame: its hover and pressed fills, its press and its menu.
+     * @param {Row} row
+     * @param {UiFrameProps} props
+     * @param {UiNode[]} children
+     */
+    function frame(row, props, children) {
+        const key = row.key;
+        /** @param {UiEvent} event */
+        const onHover = (event) => {
+            setHovered(key, !!event.entered);
+            if (event.entered && row.entry) void row.server.data.subagents.probe(row.entry.id);
+        };
+        return ui.frame(FRAME, Object.assign({ key: `${key}\nframe`, onHover }, props), children);
+    }
+
+    /** Indents the row by its depth. @param {Row} row @param {UiNode} node */
+    const indent = (row, node) => ui.row({ key: row.key, w: "full", h: row.height, pl: (row.depth || 0) * INDENT }, [node]);
+
+    /** @param {Row} row @param {boolean} hot */
+    function sessionRow(row, hot) {
+        /** @type {ServerActions} */
+        const server = row.server;
+        /** @type {SessionEntry} */
+        const entry = row.entry;
+        const id = entry.id;
+        const selected = id === row.here;
+        const asking = server.asking(id);
+        const working = server.working(id) && !asking;
+        const unread = server.unread(entry);
+        const subagents = server.data.subagents;
+        const dim = entry.archived && !selected ? 0.5 : 1;
+        const lines = sessionMenu(server, entry);
+        const label = "Session actions";
+        const color = selected || unread || asking || now - entry.updated < FRESH ? "text-chrome" : "text-faint";
+        const title = working
+            ? ui.shimmer(entry.title, Object.assign({}, TITLE, { opacity: dim }))
+            : ui.text(entry.title, TITLE, { color, opacity: dim });
+        const hint = [entry.title, entry.directory, entry.archived && "Archived", asking && "Waiting for your answer"].filter(Boolean).join("\n");
+        const node = frame(
+            row,
+            Object.assign(
+                {
+                    label: entry.title,
+                    help: hint,
+                    onPress: () => server.open(id),
+                    onContextMenu: (/** @type {UiEvent} */ event) => void openMenu(row.key, label, lines, pointAt(event)),
+                },
+                selected ? SELECTED : {},
+            ),
+            compact([
+                ui.box(SLOT, { opacity: dim }, [
+                    hot && subagents.has(id)
+                        ? expandButton(row.key, server, id)
+                        : statusMark({ asking, working, unread, failed: entry.failed }),
+                ]),
+                title,
+                row.searching && ui.text(groups.basename(entry.directory), PROJECT, { opacity: dim }),
+                hot
+                    ? menuButton(row.key, label, () => void openMenu(row.key, label, lines, menuAt(row.key)))
+                    : ui.text(age(entry.updated, now, App.Locale()), META, Object.assign(recency(entry.updated, now), { opacity: dim })),
+            ]),
+        );
+        const group = `sg\n${server.key}`;
+        return indent(
+            row,
+            ui.dropZone({ key: `${row.key}\ndrop`, group, grow: 1, minW: 0, onDrop: dropInto(server, entry.group) }, [
+                ui.dragItem({ key: `${row.key}\ndrag`, group, data: id, label: entry.title, w: "full" }, [node]),
+            ]),
+        );
+    }
+
+    /** Shows or hides a session's subagents. @param {string} key @param {ServerActions} server @param {string} id */
+    function expandButton(key, server, id) {
+        const open = server.data.subagents.isExpanded(id);
+        return ui.box(
+            {
+                key: `${key}\nexpand`,
+                w: 16,
+                h: 16,
+                center: true,
+                radius: 4,
+                hover: "surface-hover",
+                role: "button",
+                label: open ? "Hide subagents" : "Show subagents",
+                onPress: () => server.data.subagents.toggle(id),
+            },
+            [chevron(open)],
+        );
+    }
+
+    /** A subagent's session: no menu, no dragging, and never unread. @param {Row} row @param {boolean} hot */
+    function subagentRow(row, hot) {
+        /** @type {ServerActions} */
+        const server = row.server;
+        const entry = row.entry;
+        const id = entry.id;
+        const selected = id === row.here;
+        const asking = server.asking(id);
+        const working = server.working(id) && !asking;
+        const title = working
+            ? ui.shimmer(entry.title, TITLE)
+            : ui.text(entry.title, TITLE, { color: selected || now - entry.updated < FRESH ? "text-chrome" : "text-faint" });
+        return indent(
+            row,
+            frame(
+                row,
+                Object.assign(
+                    {
+                        label: entry.title,
+                        help: `${entry.title}\n${entry.directory}${asking ? "\nWaiting for your answer" : ""}`,
+                        onPress: () => server.open(id),
+                    },
+                    selected ? SELECTED : {},
+                ),
+                [
+                    ui.box(SLOT, [
+                        hot && server.data.subagents.has(id) ? expandButton(row.key, server, id) : statusMark({ asking, working }),
+                    ]),
+                    title,
+                    ui.text(age(entry.updated, now, App.Locale()), META, recency(entry.updated, now)),
+                ],
+            ),
+        );
+    }
+
+    /** @param {ServerActions} server @param {string | undefined} group */
+    function dropInto(server, group) {
+        return (/** @type {UiEvent} */ event) => {
+            const id = event.data;
+            const entry = id ? server.data.index.get(id) : undefined;
+            if (entry && entry.group !== group) void server.move(entry.id, group);
+        };
+    }
+
+    /** A group's folder, open while it's expanded; on hover the expand chevron. @param {boolean} open @param {boolean} hot @param {IconName} [icon] */
+    const toggle = (open, hot, icon) =>
+        hot ? chevron(open) : ui.icon(icon || (open ? "folder-open" : "folder"), { size: 16, color: "icon-weak" });
+
+    /** @param {Row} row @param {boolean} hot */
+    function groupRow(row, hot) {
+        /** @type {ServerActions} */
+        const server = row.server;
+        /** @type {GroupNode} */
+        const node = row.node;
+        const path = node.path;
+        const archived = server.isGroupArchived(path);
+        const dim = archived ? 0.5 : 1;
+        const lines = groupMenu(server, path, archived);
+        const label = "Group actions";
+        const menu = () => void openMenu(row.key, label, lines, menuAt(row.key));
+        const shimmer = !row.open && row.working && !row.asking;
+        const name = shimmer
+            ? ui.shimmer(node.name, Object.assign({}, NAME, { opacity: dim }))
+            : ui.text(node.name, NAME, { color: "text-chrome", opacity: dim });
+        return indent(
+            row,
+            ui.dropZone({ key: `${row.key}\ndrop`, group: `sg\n${server.key}`, grow: 1, minW: 0, onDrop: dropInto(server, path) }, [
+                frame(
+                    row,
+                    {
+                        label: node.name,
+                        help: groupHint(server, path),
+                        onPress: () => server.toggleCollapsed(path),
+                        onContextMenu: (/** @type {UiEvent} */ event) => void openMenu(row.key, label, lines, pointAt(event)),
+                    },
+                    compact([
+                        ui.box(SLOT, { opacity: dim }, [toggle(row.open, hot)]),
+                        name,
+                        ui.spacer(),
+                        ...groupEnd(row, hot, menu, label),
+                    ]),
+                ),
+            ]),
+        );
+    }
+
+    /** @param {Row} row @param {boolean} hot */
+    function ungroupedRow(row, hot) {
+        /** @type {ServerActions} */
+        const server = row.server;
+        const label = "Ungrouped actions";
+        /** @type {MenuLine[]} */
+        const lines = [{ title: "New session", icon: "new-session", run: () => void server.newSession(undefined) }];
+        const menu = () => void openMenu(row.key, label, lines, menuAt(row.key));
+        const home = server.home();
+        return indent(
+            row,
+            ui.dropZone({ key: `${row.key}\ndrop`, group: `sg\n${server.key}`, grow: 1, minW: 0, onDrop: dropInto(server, undefined) }, [
+                frame(
+                    row,
+                    {
+                        label: "Ungrouped",
+                        help: `Sessions in no group. Drop a session here to take it out of its group.\nNew sessions start in ${groups.shortFolder(home || "~", home)}.`,
+                        onPress: () => server.toggleCollapsed(UNGROUPED),
+                        onContextMenu: (/** @type {UiEvent} */ event) => void openMenu(row.key, label, lines, pointAt(event)),
+                    },
+                    compact([
+                        ui.box(SLOT, [toggle(row.open, hot)]),
+                        !row.open && row.working && !row.asking
+                            ? ui.shimmer("Ungrouped", NAME)
+                            : ui.text("Ungrouped", NAME, { color: "text-muted" }),
+                        ui.spacer(),
+                        ...groupEnd(row, hot, menu, label),
+                    ]),
+                ),
+            ]),
+        );
+    }
+
+    /** @param {Row} row @param {boolean} hot */
+    function serverRow(row, hot) {
+        /** @type {ServerActions} */
+        const server = row.server;
+        const label = "Server actions";
+        /** @type {MenuLine[]} */
+        const lines = [
+            { title: "New session", icon: "new-session", run: () => void server.newSession(undefined) },
+            { title: "New group…", icon: "folder-add-left", run: () => void server.newGroup() },
+        ];
+        const menu = () => void openMenu(row.key, label, lines, menuAt(row.key));
+        const connected = server.data.connected();
+        const hint = [server.name()];
+        if (!connected) hint.push("Not connected");
+        else if (server.data.settings.missing()) hint.push("The plugin isn't installed on this server");
+        const home = server.home();
+        if (home) hint.push(`Ungrouped sessions start in ${home}`);
+        return indent(
+            row,
+            frame(
+                row,
+                {
+                    label: server.name(),
+                    help: hint.join("\n"),
+                    onPress: () => actions.toggleServerCollapsed(server.key),
+                    onContextMenu: (/** @type {UiEvent} */ event) => void openMenu(row.key, label, lines, pointAt(event)),
+                },
+                compact([
+                    ui.box(SLOT, [toggle(row.open, hot, "server")]),
+                    !row.open && row.working && !row.asking
+                        ? ui.shimmer(server.name(), Object.assign({}, NAME, { weight: "semibold" }))
+                        : ui.text(server.name(), NAME, { color: "text-chrome", weight: "semibold" }),
+                    !connected && ui.text("Not connected", META, { color: "text-faint", truncate: true, shrink: true, minW: 0 }),
+                    ui.spacer(),
+                    ...groupEnd(row, hot, menu, label),
+                ]),
+            ),
+        );
+    }
+
+    /** @param {Row} row */
+    function noteRow(row) {
+        return ui.row({ key: row.key, w: "full", h: row.height, pl: 26, pr: 8, align: "center" }, [ui.text(row.text, NOTE_TEXT, { help: row.text })]);
+    }
+
+    /** @param {Row} row */
+    function messageRow(row) {
+        return ui.row({ key: row.key, w: "full", h: row.height, px: 8, align: "center" }, [ui.text(row.text, MESSAGE_TEXT)]);
+    }
+
+    /** @param {Row} row */
+    function errorRow(row) {
+        /** @type {ServerActions} */
+        const server = row.server;
+        return ui.row({ key: row.key, w: "full", h: row.height, pl: 8, pr: 4, gap: 8, align: "center" }, [
+            ui.text("Could not load sessions.", { size: 12, color: "text-muted", truncate: true, grow: 1, shrink: true, minW: 0, help: row.message }),
+            ui.button({ key: `${row.key}\nretry`, text: "Try again", variant: "neutral", size: "small", onPress: () => server.data.index.refresh() }),
+        ]);
+    }
+
+    /** @param {Row} row */
+    function loadingRow(row) {
+        return ui.row({ key: row.key, w: "full", h: row.height, center: true }, [ui.loader({ size: 16 })]);
+    }
+
+    /** @param {Row} row */
+    function separatorRow(row) {
+        return ui.col({ key: row.key, w: "full", h: row.height, justify: "center", px: 4 }, [ui.divider()]);
+    }
+
+    /** @param {Row} row */
+    function renderRow(row) {
+        const hot = hovered === row.key || menuFor === row.key;
+        switch (row.kind) {
+            case "session":
+                return sessionRow(row, hot);
+            case "subagent":
+                return subagentRow(row, hot);
+            case "group":
+                return groupRow(row, hot);
+            case "ungrouped":
+                return ungroupedRow(row, hot);
+            case "server":
+                return serverRow(row, hot);
+            case "note":
+                return noteRow(row);
+            case "message":
+                return messageRow(row);
+            case "error":
+                return errorRow(row);
+            case "separator":
+                return separatorRow(row);
+            default:
+                return loadingRow(row);
+        }
+    }
+
+    // ---- Menus -----------------------------------------------------------------------------------------------------
+
+    /** @param {ServerActions} server @param {SessionEntry} entry @returns {MenuLine[]} */
+    function sessionMenu(server, entry) {
+        const id = entry.id;
+        /** @type {MenuLine[]} */
+        const lines = [
+            server.unread(entry)
+                ? { title: "Mark as read", icon: "outline-eye", run: () => void server.markRead(id) }
+                : { title: "Mark as unread", icon: "outline-eye-slash", run: () => server.markUnread(id) },
+            { title: "Rename…", icon: "edit", run: () => void server.renameSession(id) },
+            "separator",
+            { title: "Move to group…", icon: "outline-square-arrow", run: () => void server.moveWithPicker(id) },
+        ];
+        if (entry.group) lines.push({ title: "Remove from group", icon: "close", run: () => void server.move(id, undefined) });
+        lines.push("separator");
+        const remove = { title: entry.empty ? "Delete" : "Delete…", icon: /** @type {IconName} */ ("trash"), danger: true, run: () => void server.deleteSession(id) };
+        if (entry.archived)
+            lines.push({ title: "Restore from archive", icon: "outline-undo", run: () => void server.setArchived(id, false) }, "separator", remove);
+        // Nothing to keep in a session that never ran, so there's no archiving it.
+        else if (entry.empty) lines.push(remove);
+        else
+            lines.push(
+                { title: "Archive", icon: "archive", run: () => void server.setArchived(id, true) },
+                { title: "File away in group…", icon: "archive", run: () => void server.fileAway(id) },
+            );
+        return lines;
+    }
+
+    /** @param {ServerActions} server @param {string} path @param {boolean} archived @returns {MenuLine[]} */
+    function groupMenu(server, path, archived) {
+        return [
+            { title: "New session", icon: "new-session", run: () => void server.newSession(path) },
+            "separator",
+            { title: "New subgroup…", icon: "folder-add-left", run: () => void server.newGroup(path) },
+            { title: "Edit group…", icon: "edit", run: () => void server.editGroup(path) },
+            "separator",
+            archived
+                ? { title: "Restore group", icon: "outline-undo", run: () => void server.restoreGroup(path) }
+                : { title: "Archive group", icon: "archive", run: () => void server.archiveGroup(path) },
+            { title: "Delete group…", icon: "trash", danger: true, run: () => void server.deleteGroup(path) },
+        ];
+    }
+
+    /** A group's tooltip: its path, whether it's archived, and where its new sessions start. @param {ServerActions} server @param {string} path */
+    function groupHint(server, path) {
+        const lines = [groups.displayPath(path)];
+        if (server.isGroupArchived(path)) lines.push("Archived");
+        const folder = server.folderFor(path);
+        if (folder) {
+            const where = groups.shortFolder(folder.directory, server.home());
+            const source = folder.from === path ? "" : folder.from ? ` (from ${groups.nameOf(folder.from)})` : " (home folder)";
+            lines.push(`New sessions start in ${where}${source}`);
+        }
+        return lines.join("\n");
+    }
+
+    // ---- The section -----------------------------------------------------------------------------------------------
+
+    function toolbar() {
+        const target = actions.target();
+        const archived = actions.showArchived();
+        return ui.row({ key: "sg-toolbar", w: "full", gap: 2, align: "center" }, [
+            ui.field({
+                key: SEARCH_KEY,
+                editor: search,
+                label: "Search sessions and groups",
+                placeholder: "Search sessions and groups",
+                icon: "magnifying-glass",
+                size: "small",
+                clearable: query.length > 0,
+                keys: ["Escape"],
+                grow: 1,
+                shrink: true,
+                minW: 0,
+                mr: 2,
+            }),
+            tool({
+                key: "sg-new-group",
+                icon: "folder-add-left",
+                label: "New group",
+                help: actions.multiple() && target ? `New group on ${target.name()}` : "New group",
+                onPress: () => {
+                    if (target) void target.newGroup();
+                },
+            }),
+            tool({
+                key: "sg-archived",
+                icon: "archive",
+                label: "Show archived sessions and groups",
+                help: archived ? "Hide archived sessions and groups" : "Show archived sessions and groups",
+                pressed: archived,
+                onPress: () => actions.toggleArchived(),
+            }),
+            tool({
+                key: "sg-refresh",
+                icon: "refresh",
+                label: "Refresh",
+                help: "Refresh",
+                disabled: actions.refreshing(),
+                onPress: () => actions.refresh(),
+            }),
+        ]);
+    }
+
+    /**
+     * The rule under the list, which sets the section apart from the app's own list. Dragging it sets how tall the
+     * list is; rows shorter than that leave empty space above it.
+     */
+    function grip() {
+        const active = gripHovered || dragging !== undefined;
+        return ui.box(
+            {
+                key: "sg-grip",
+                w: "full",
+                h: 13,
+                center: true,
+                cursor: "ns-resize",
+                role: "none",
+                label: "Resize session groups",
+                help: "Drag to resize",
+                onHover: (/** @type {UiEvent} */ event) => {
+                    if (gripHovered === !!event.entered) return;
+                    gripHovered = !!event.entered;
+                    hover.Fire();
+                },
+                onDrag: (/** @type {UiEvent} */ event) => {
+                    if (event.phase === "down") {
+                        dragStart = lineAt || 0;
+                        return;
+                    }
+                    if (event.phase === "move") {
+                        const height = Math.min(HEIGHT.max, Math.max(HEIGHT.min, Math.round(dragStart + (event.dy || 0))));
+                        if (dragging === height) return;
+                        dragging = height;
+                        return hover.Fire();
+                    }
+                    const height = dragging;
+                    dragging = undefined;
+                    if (event.cancelled || height === undefined) return hover.Fire();
+                    lineAt = height;
+                    world.prefs.update((draft) => {
+                        draft.height = height;
+                    });
+                    hover.Fire();
+                },
+            },
+            [ui.divider({ w: "full", color: active ? "border-strong" : "border-weak" })],
+        );
+    }
+
+    /**
+     * Places the line under the list for rows that are `total` tall. Rows that grow first take the empty space above
+     * the line, then push the line down, at most to the maximum height. Rows that shrink bring a pushed line back up,
+     * never above where the user left it, and then leave empty space above it. Rows that load don't move it.
+     * @param {number} total
+     * @param {boolean} loading
+     * @param {number} rest The height the user left the list at.
+     * @returns {number}
+     */
+    function place(total, loading, rest) {
+        const last = placed;
+        placed = { total, loading, rest };
+        if (lineAt === undefined || rest !== last.rest) lineAt = rest;
+        else if (loading || last.loading) return lineAt;
+        // A list that already scrolled stays as tall as the user left it.
+        else if (total > last.total) {
+            if (last.total <= lineAt) lineAt = Math.max(lineAt, Math.min(total, HEIGHT.max));
+        } else if (total < last.total) lineAt = Math.max(rest, Math.min(lineAt, total));
+        return lineAt;
+    }
+
+    /** @param {View} view */
+    function section(view) {
+        const list = rows();
+        let total = 0;
+        list.forEach((row, at) => {
+            total += row.height + (at > 0 ? GAP : 0);
+        });
+        const loading = list.some((row) => row.kind === "loading" || row.kind === "error");
+        const line = place(total, loading, world.prefs.get().height);
+        const height = dragging !== undefined ? dragging : line;
+        // The list scrolls when the index changes, so it's passed once and cleared, for the next session to scroll too.
+        /** @type {number | undefined} */
+        let scrollTo;
+        if (reveal) {
+            const at = list.findIndex((row) => row.key === reveal);
+            if (at >= 0) {
+                scrollTo = at;
+                reveal = undefined;
+            }
+        }
+        const versions = list.map((row) => (row.key === hovered || row.key === menuFor ? "hot" : ""));
+        return ui.col({ key: "sg-section", w: "full", gap: 6 }, [
+            toolbar(),
+            ui.virtualList({
+                key: "sg-list",
+                w: "full",
+                h: height,
+                count: list.length,
+                estimatedRowHeight: ROW,
+                gap: GAP,
+                version: `${changed.Version()}:${view.dark}`,
+                rowVersions: versions,
+                rowKey: (at) => list[at].key,
+                renderRow: (at) => renderRow(list[at]),
+                scrollToIndex: scrollTo,
+                role: "list",
+                label: "Session groups",
+            }),
+            grip(),
+        ]);
+    }
+
+    return {
+        /** @param {View} view */
+        render: (view) => view.Memo("sg-section", `${changed.Version()}:${hover.Version()}:${view.dark}`, () => section(view)),
+        /** Puts the keyboard in the search field. */
+        focusSearch: () => search.Focus(),
+        /** Types into the search field, as demo scenes do. @param {string} text */
+        setSearch(text) {
+            search.SetText(text);
+            setQuery(text);
+        },
+    };
+}
+
+/**
+ * The current session's group in its header; a press moves the session.
+ * @param {WindowContext} ctx
+ * @param {{ actions: import("./actions").Actions, changed: ScriptSignal<[]> }} deps
+ */
+function createHeader(ctx, deps) {
+    const { actions, changed } = deps;
+    const Sessions = ctx.GetService("Sessions");
+    const Servers = ctx.GetService("Servers");
+
+    /** The session the header shows, when it's a root session on a shown server, with that server's actions. @param {string} id */
+    function find(id) {
+        const routed = Sessions.Routed();
+        const key = routed && routed.id === id ? routed.serverId : Servers.Current() || "local";
+        const server = actions.forServer(key);
+        if (!server) return undefined;
+        const held = Sessions.Get(id, key);
+        if (held && held.parentId) return undefined;
+        return { server, id };
+    }
+
+    /** @param {View} view @param {SlotProps} props */
+    function render(view, props) {
+        const id = props.sessionId;
+        if (!id) return null;
+        return view.Memo("sg-header", `${changed.Version()}:${id}:${!!props.compact}`, () => {
+            const found = find(id);
+            if (!found) return null;
+            const entry = found.server.data.index.get(id);
+            const path = entry && entry.group;
+            const hint = path ? `In ${groups.displayPath(path)}. Click to move.` : "Move to a group";
+            const move = () => void found.server.moveWithPicker(id);
+            if (!path || props.compact)
+                return ui.iconButton({ key: "sg-header-group", icon: "folder", label: hint, help: hint, variant: "ghost-muted", size: "small", onPress: move });
+            return ui.button({ key: "sg-header-group", icon: "folder", text: groups.nameOf(path), help: hint, variant: "ghost-muted", size: "small", onPress: move });
+        });
+    }
+
+    return { render, find };
+}
+
+module.exports = { createSidebar, createHeader };

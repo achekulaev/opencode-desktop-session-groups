@@ -2,18 +2,19 @@
 
 ## Demo mode
 
-Demo mode makes the Sessions panel show made-up groups and sessions instead of the user's own, so the user can take
-screenshots of it. The panel works as usual, but everything stays in memory: nothing done in demo mode reaches the
-user's sessions or the panel's saved state.
+Demo mode makes the sidebar's Session groups section show made-up groups and sessions instead of the user's own, so
+the user can take screenshots of it. The section works as usual, but everything stays in memory: nothing done in demo
+mode reaches the user's sessions or the section's saved state.
 
-- **Turn it on:** `npm run demo`. OpenCode Desktop reloads the panel with the first scene in `src/demo/scenes.ts`. For
+- **Turn it on:** `npm run demo`. OpenCode Desktop reloads the plugin with the first scene in `gui/scenes.js`. For
   another scene, run `DEMO_SCENE=<id> npm run demo`. The user can also switch scenes with **Show demo scene…** in the
   command palette.
 - **Turn it off:** `npm run build`.
 
-Both commands write `dist/gui-experimental.cjs`, the bundle the app loads from this folder. Demo mode stays on, across
-app restarts too, until it's turned off. A running `npm run dev` rebuilds the bundle without demo mode on the next
-change, so stop it first.
+Both commands write `gui/demo-scene.js`, which names the scene, or `null` for the user's own sessions. Keep it `null`
+in commits; `npm publish` refuses to run while demo mode is on. Demo mode stays on, across app restarts too, until
+it's turned off. After a change to a file in `gui/`, the app asks the user to enable the plugin again.
 
-When a change adds or changes something the panel shows, show it in the made-up world in `src/demo/scenes.ts` too,
-and add a scene when a screenshot needs one. Every build checks that the titles and groups a scene names exist.
+When a change adds or changes something the section shows, show it in the made-up world in `gui/scenes.js` too, and
+add a scene when a screenshot needs one. `npm run demo`, `npm run build` and `npm test` check that the titles and
+groups a scene names exist.
