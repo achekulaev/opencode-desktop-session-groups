@@ -157,6 +157,18 @@ test("the live sidebar loads sessions and groups, follows events and moves dropp
     let { rows } = host.section();
     const explore = shown.findIndex((line) => line.startsWith("Explore"));
     assert.ok(find(rows[explore], (item) => item.type === "loader"));
+    // Its title stays dark with a lighter band sweeping across it, in a box that clips it short of the time.
+    const title = find(rows[explore], (item) => item.type === "box" && item.props.clip && item.props.grow === 1);
+    assert.ok(title, "the title sits in a clipping box");
+    assert.deepEqual([title.props.shrink, title.props.minW], [true, 0]);
+    assert.equal(title.children[0].props.color, "text-chrome");
+    const tones = title.children.slice(1).map((layer) => layer.children[0].children[0].props.color);
+    assert.deepEqual(tones, ["text-faint", "text-weaker"]);
+    for (const layer of title.children.slice(1)) {
+        // A slide moves a box by multiples of its width: the band and the copy inside it move the same distance.
+        const [band, copy] = [layer, layer.children[0]].map((box) => Number(box.props.loop.split(":")[2]) * box.props.w);
+        assert.equal(band, -copy);
+    }
     // Dropping it on Empty moves it there.
     const empty = find(rows[0], (item) => item.type === "dropZone");
     empty.props.onDrop({ data: "ses_2", placement: "inside" });

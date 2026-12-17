@@ -91,6 +91,51 @@ function recency(time, now) {
 const compact = (nodes) => /** @type {UiNode[]} */ (nodes.filter(Boolean));
 
 /**
+ * A running text's sweep. Its band crosses `travel` points from just before the text in `period` seconds, easing in and
+ * out, in two layers: soft edges in the colour of a title over 15 minutes old around a core in that of a date over a
+ * week old.
+ */
+const SWEEP = Object.freeze({ travel: 528, period: 1.73, edge: 28, core: 40 });
+
+/**
+ * A running row's text: in its usual colour, with a lighter band sweeping across it, the other way round from the
+ * app's shimmer, which only brightens dimmed text. Each layer of the band is a box that slides across and clips a
+ * lighter copy of the text, which slides back as far, so its letters stay over the text's. A `slide` loop moves a box
+ * by multiples of its own width, so the copy sits in a box as wide as the band travels. The text doesn't truncate, as
+ * the copies can't know where an ellipsis would go: a box in its place clips it.
+ * @param {string} content @param {UiTextProps} props @param {Color} color @param {boolean} still
+ */
+function shimmer(content, props, color, still) {
+    const { grow, shrink, minW, maxW, opacity } = props;
+    const height = props.lineHeight || 18;
+    /** @type {UiTextProps} */
+    const text = Object.assign({}, props, { truncate: false });
+    for (const key of /** @type {const} */ (["grow", "shrink", "minW", "maxW", "opacity"])) delete text[key];
+    const { travel, period } = SWEEP;
+    /** @param {number} left @param {number} width @param {Color} tone */
+    const layer = (left, width, tone) =>
+        ui.box({ pin: { left, top: 0 }, w: width, h: height, clip: true, loop: `slide:${period}:${travel / width}:0` }, [
+            ui.box({ pin: { left: -left, top: 0 }, w: travel, h: height, loop: `slide:${period}:-1:0` }, [ui.text(content, text, { color: tone })]),
+        ]);
+    const width = SWEEP.core + 2 * SWEEP.edge;
+    /** @type {UiBoxProps} */
+    const box = { h: height, clip: true };
+    if (grow !== undefined) box.grow = grow;
+    if (shrink !== undefined) box.shrink = shrink;
+    if (minW !== undefined) box.minW = minW;
+    if (maxW !== undefined) box.maxW = maxW;
+    if (opacity !== undefined) box.opacity = opacity;
+    return ui.box(
+        box,
+        compact([
+            ui.text(content, text, { color }),
+            !still && layer(-width, width, "text-faint"),
+            !still && layer(SWEEP.edge - width, SWEEP.core, "text-weaker"),
+        ]),
+    );
+}
+
+/**
  * @typedef {import("./actions").ServerActions} ServerActions
  * @typedef {import("./groups").SessionEntry} SessionEntry
  * @typedef {import("./groups").GroupNode} GroupNode
@@ -143,6 +188,9 @@ function createSidebar(ctx, deps) {
 
     /** The current session's row, to scroll into view once it shows. @type {string | undefined} */
     let reveal;
+
+    /** Reduced motion is on: running texts don't sweep. */
+    let still = false;
 
     let now = Date.now();
     const tick = () => {
@@ -565,7 +613,7 @@ function createSidebar(ctx, deps) {
         const label = "Session actions";
         const color = selected || unread || asking || now - entry.updated < FRESH ? "text-chrome" : "text-faint";
         const title = working
-            ? ui.shimmer(entry.title, Object.assign({}, TITLE, { opacity: dim }))
+            ? shimmer(entry.title, Object.assign({}, TITLE, { opacity: dim }), "text-chrome", still)
             : ui.text(entry.title, TITLE, { color, opacity: dim });
         const hint = [entry.title, entry.directory, entry.archived && "Archived", asking && "Waiting for your answer"].filter(Boolean).join("\n");
         const node = frame(
@@ -630,7 +678,7 @@ function createSidebar(ctx, deps) {
         const asking = server.asking(id);
         const working = server.working(id) && !asking;
         const title = working
-            ? ui.shimmer(entry.title, TITLE)
+            ? shimmer(entry.title, TITLE, "text-chrome", still)
             : ui.text(entry.title, TITLE, { color: selected || now - entry.updated < FRESH ? "text-chrome" : "text-faint" });
         return indent(
             row,
@@ -680,9 +728,9 @@ function createSidebar(ctx, deps) {
         const lines = groupMenu(server, path, archived);
         const label = "Group actions";
         const menu = () => void openMenu(row.key, label, lines, menuAt(row.key));
-        const shimmer = !row.open && row.working && !row.asking;
-        const name = shimmer
-            ? ui.shimmer(node.name, Object.assign({}, NAME, { opacity: dim }))
+        const busy = !row.open && row.working && !row.asking;
+        const name = busy
+            ? shimmer(node.name, Object.assign({}, NAME, { opacity: dim }), "text-chrome", still)
             : ui.text(node.name, NAME, { color: "text-chrome", opacity: dim });
         return indent(
             row,
@@ -729,7 +777,7 @@ function createSidebar(ctx, deps) {
                     compact([
                         ui.box(SLOT, [toggle(row.open, hot)]),
                         !row.open && row.working && !row.asking
-                            ? ui.shimmer("Ungrouped", NAME)
+                            ? shimmer("Ungrouped", NAME, "text-muted", still)
                             : ui.text("Ungrouped", NAME, { color: "text-muted" }),
                         ui.spacer(),
                         ...groupEnd(row, hot, menu, label),
@@ -769,7 +817,7 @@ function createSidebar(ctx, deps) {
                 compact([
                     ui.box(SLOT, [toggle(row.open, hot, "server")]),
                     !row.open && row.working && !row.asking
-                        ? ui.shimmer(server.name(), Object.assign({}, NAME, { weight: "semibold" }))
+                        ? shimmer(server.name(), Object.assign({}, NAME, { weight: "semibold" }), "text-chrome", still)
                         : ui.text(server.name(), NAME, { color: "text-chrome", weight: "semibold" }),
                     !connected && ui.text("Not connected", META, { color: "text-faint", truncate: true, shrink: true, minW: 0 }),
                     ui.spacer(),
@@ -1010,6 +1058,7 @@ function createSidebar(ctx, deps) {
 
     /** @param {View} view */
     function section(view) {
+        still = !!view.reducedMotion;
         const list = rows();
         let total = 0;
         for (const row of list) total += row.height + (row.top || 0);
@@ -1035,7 +1084,7 @@ function createSidebar(ctx, deps) {
                 h: height,
                 count: list.length,
                 estimatedRowHeight: ROW + GAP,
-                version: `${changed.Version()}:${view.dark}`,
+                version: `${changed.Version()}:${view.dark}:${still}`,
                 rowVersions: versions,
                 rowKey: (at) => list[at].key,
                 renderRow: (at) => renderRow(list[at]),
@@ -1049,7 +1098,7 @@ function createSidebar(ctx, deps) {
 
     return {
         /** @param {View} view */
-        render: (view) => view.Memo("sg-section", `${changed.Version()}:${hover.Version()}:${view.dark}`, () => section(view)),
+        render: (view) => view.Memo("sg-section", `${changed.Version()}:${hover.Version()}:${view.dark}:${!!view.reducedMotion}`, () => section(view)),
         /** Puts the keyboard in the search field. */
         focusSearch: () => search.Focus(),
         /** Types into the search field, as demo scenes do. @param {string} text */
