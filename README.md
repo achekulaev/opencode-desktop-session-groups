@@ -3,9 +3,9 @@
 [![npm version](https://img.shields.io/npm/v/opencode-desktop-session-groups.svg?style=flat-square)](https://www.npmjs.com/package/opencode-desktop-session-groups)
 [![license](https://img.shields.io/npm/l/opencode-desktop-session-groups.svg?style=flat-square)](LICENSE)
 
-A plugin for [OpenCode](https://opencode.ai) Desktop that adds a **Session groups** section to the left sidebar. It
-keeps your sessions in groups and subgroups, such as `Work/Client`, shows which ones are running or finished while
-you were away, and opens any of them in one click.
+A plugin for [OpenCode](https://opencode.ai) Desktop 2.6.1 or newer that adds a **Session groups** section to the left
+sidebar. It keeps your sessions in groups and subgroups, such as `Work/Client`, shows which ones are running or
+finished while you were away, and opens any of them in one click.
 
 OpenCode's own session list sorts sessions by project. This section lets you sort them by what they're for, across
 projects, and keep finished work out of that list without losing it.

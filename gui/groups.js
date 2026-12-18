@@ -1,4 +1,4 @@
-// What the panel knows about groups and sessions, with no host calls: shared by the sidebar, the dialogs, the demo
+// What the section knows about groups and sessions, with no host calls: shared by the sidebar, the dialogs, the demo
 // and the checks `npm test` runs in Node.
 
 /** The session metadata key that holds a session's group: `{ "session-groups": { "group": "Work/Client" } }`. */

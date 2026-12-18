@@ -39,7 +39,7 @@ const sessionID = {
   description: "The session's ID (ses_…). Defaults to the current session.",
 } as const
 
-/** The tools the agent uses to organize sessions into the groups of the desktop app's Sessions panel. */
+/** The tools the agent uses to organize sessions into the groups of the desktop app's Session groups section. */
 export default Plugin.define({
   id: "session-groups",
   async setup(ctx) {
@@ -152,7 +152,7 @@ export default Plugin.define({
       await rpc.events.emit("changed", {})
     }
 
-    /** A live session put in an archived group brings the group back, as the panel does. */
+    /** A live session put in an archived group brings the group back, as the section does. */
     const bringBack = async (group: string | undefined) => {
       if (!group) return
       const archived = archivedOf(await store.read())
@@ -185,13 +185,13 @@ export default Plugin.define({
       editor.namespace({
         name: "session_groups",
         description:
-          "Organize OpenCode sessions (conversations) into groups, as the desktop app's Sessions panel shows them, and start new sessions in a group. Groups hold sessions; they are not filesystem folders.",
+          "Organize OpenCode sessions (conversations) into groups, as the Session groups section of the desktop app's sidebar shows them, and start new sessions in a group. Groups hold sessions; they are not filesystem folders.",
       })
 
       editor.add({
         name: "list",
         description:
-          "List the session groups of the desktop app's Sessions panel, the sessions in each, and each group's default folder. Groups hold OpenCode sessions; they are not filesystem folders.",
+          "List the session groups of the Session groups section in the desktop app's sidebar, the sessions in each, and each group's default folder. Groups hold OpenCode sessions; they are not filesystem folders.",
         input: {
           type: "object",
           properties: {
@@ -276,7 +276,7 @@ export default Plugin.define({
       editor.add({
         name: "create",
         description:
-          "Create a new top-level OpenCode session in a session group, optionally with a first message that it starts working on at once. The new session uses this session's model and starts in the group's default folder unless a directory is given. It does not open in the app; it appears in the sidebar and the Sessions panel.",
+          "Create a new top-level OpenCode session in a session group, optionally with a first message that it starts working on at once. The new session uses this session's model and starts in the group's default folder unless a directory is given. It does not open in the app; it appears in the sidebar and its Session groups section.",
         input: {
           type: "object",
           properties: {
@@ -353,7 +353,7 @@ export default Plugin.define({
       editor.add({
         name: "move",
         description:
-          "Move an OpenCode session into a session group of the desktop app's Sessions panel, creating the group if needed. Not a filesystem operation: it moves no files and does not change the session's working directory.",
+          "Move an OpenCode session into a session group of the Session groups section in the desktop app's sidebar, creating the group if needed. Not a filesystem operation: it moves no files and does not change the session's working directory.",
         input: {
           type: "object",
           properties: {
@@ -381,7 +381,7 @@ export default Plugin.define({
       editor.add({
         name: "remove",
         description:
-          "Take an OpenCode session out of its session group, so the desktop app's Sessions panel lists it under Ungrouped. The session itself is kept.",
+          "Take an OpenCode session out of its session group, so the Session groups section in the desktop app's sidebar lists it under Ungrouped. The session itself is kept.",
         input: {
           type: "object",
           properties: { sessionID },
