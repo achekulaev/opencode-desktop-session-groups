@@ -408,6 +408,7 @@ function createSidebar(ctx, deps) {
                 node,
                 depth,
                 open,
+                count: node.count,
                 working: !open && anyWorking(node),
                 asking: !open && anyAsking(node),
                 // A collapsed group hides its rows, so its count shows when anything inside is unread.

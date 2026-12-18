@@ -277,6 +277,33 @@ test("a title takes its time's colour, but stays dark while it's selected", asyn
     assert.equal(colorOf("Review PR: parser test coverage"), "text-chrome");
 });
 
+test("a group shows how many sessions it holds, subgroups included", async () => {
+    const now = Date.now();
+    const server = liveServer({
+        ses_3: {
+            id: "ses_3",
+            title: "Draft the client report",
+            time: { created: now - 9000, busy: now - 8000, idle: now - 7000, viewed: now - 7000 },
+            metadata: { "session-groups": { group: "Work/Client" } },
+            location: { directory: "/Users/me/work" },
+            tokens: { input: 10, output: 10 },
+        },
+    });
+    const host = load({ services: server.services });
+    await flush();
+    /** @param {string} title */
+    const count = (title) => {
+        const { rows } = host.section();
+        const row = rows[lines(rows).findIndex((line) => line.startsWith(title))];
+        const badge = find(row, (item) => item.type === "text" && /^\d+$/.test(String(item.content)));
+        return badge && badge.content;
+    };
+    assert.equal(count("Work"), "2");
+    assert.equal(count("Client"), "1");
+    assert.equal(count("Ungrouped"), "1");
+    assert.equal(count("Empty"), undefined, "an empty group shows no count");
+});
+
 test("a group shows a spinner while a session inside it runs, subgroups included, only while it's collapsed", async () => {
     const now = Date.now();
     const server = liveServer({
