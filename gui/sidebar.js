@@ -1076,8 +1076,7 @@ function createSidebar(ctx, deps) {
             }
         }
         const versions = list.map((row) => (row.key === hovered || row.key === menuFor ? "hot" : ""));
-        return ui.col({ key: "sg-section", w: "full", gap: 6 }, [
-            toolbar(),
+        return ui.col({ key: "sg-body", w: "full", gap: 6 }, [
             ui.virtualList({
                 key: "sg-list",
                 w: "full",
@@ -1097,8 +1096,16 @@ function createSidebar(ctx, deps) {
     }
 
     return {
-        /** @param {View} view */
-        render: (view) => view.Memo("sg-section", `${changed.Version()}:${hover.Version()}:${view.dark}:${!!view.reducedMotion}`, () => section(view)),
+        /**
+         * The search field draws again as it's typed in, focused or left, which the editor's version follows; the
+         * list only as its data or hovering changes.
+         * @param {View} view
+         */
+        render: (view) =>
+            ui.col({ key: "sg-section", w: "full", gap: 6 }, [
+                view.Memo("sg-toolbar", `${changed.Version()}:${search.Version()}:${view.dark}`, toolbar),
+                view.Memo("sg-body", `${changed.Version()}:${hover.Version()}:${view.dark}:${!!view.reducedMotion}`, () => section(view)),
+            ]),
         /** Puts the keyboard in the search field. */
         focusSearch: () => search.Focus(),
         /** Types into the search field, as demo scenes do. @param {string} text */

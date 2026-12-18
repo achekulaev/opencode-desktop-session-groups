@@ -48,6 +48,24 @@ test("search finds sessions, groups and subagents", async () => {
     assert.ok(!shown.some((line) => line.startsWith("Triage new issues")));
 });
 
+test("the search field draws again as it's focused and typed in", async () => {
+    const host = load({ demo: "overview" });
+    await flush();
+    const field = () => find(host.section().root, (item) => item.type === "field");
+    const before = host.section();
+    const editor = field().props.editor;
+    // The app shows the field's focus and text only in a field drawn again, as the editor's version changes.
+    editor.Focus();
+    const focused = host.section();
+    assert.notEqual(find(focused.root, (item) => item.type === "field"), find(before.root, (item) => item.type === "field"));
+    assert.equal(focused.list, before.list, "the list isn't built again for it");
+    editor.SetText("webhooks");
+    const shown = lines(host.section().rows);
+    assert.ok(shown.some((line) => line.startsWith("Retry failed payment webhooks")));
+    assert.ok(!shown.some((line) => line.startsWith("Weekly dependency updates")));
+    assert.equal(field().props.clearable, true);
+});
+
 test("server sections say when a server isn't connected or has no plugin", async () => {
     const host = load({ demo: "server-states" });
     await flush();

@@ -101,21 +101,30 @@ function signal() {
 
 function editor(initial = "") {
     let text = initial;
+    let focused = false;
     const Changed = signal();
+    const FocusChanged = signal();
+    // As the app's, the version follows focus as well as the text.
+    /** @param {boolean} next */
+    const focus = (next) => {
+        if (focused === next) return;
+        focused = next;
+        FocusChanged.Fire(next);
+    };
     return {
         Text: () => text,
         SetText: (/** @type {string} */ next) => {
             text = next;
             Changed.Fire(next);
         },
-        Version: () => Changed.Version(),
-        Focus() {},
-        Blur() {},
+        Version: () => Changed.Version() + FocusChanged.Version(),
+        Focus: () => focus(true),
+        Blur: () => focus(false),
         SelectAll() {},
-        Focused: () => false,
+        Focused: () => focused,
         Changed,
         Submitted: signal(),
-        FocusChanged: signal(),
+        FocusChanged,
         KeyPressed: signal(),
     };
 }
@@ -197,7 +206,20 @@ function load(options) {
     };
     require(path.join(GUI, "init.js")).setup(ctx);
 
-    const view = { dark: false, reducedMotion: false, Memo: (/** @type {string} */ _key, /** @type {any} */ _version, /** @type {() => any} */ build) => build() };
+    // As the app's, a memo builds its subtree again only when its version changes.
+    /** @type {Map<string, { version: any, node: any }>} */
+    const memos = new Map();
+    const view = {
+        dark: false,
+        reducedMotion: false,
+        Memo: (/** @type {string} */ key, /** @type {any} */ version, /** @type {() => any} */ build) => {
+            const kept = memos.get(key);
+            if (kept && kept.version === version) return kept.node;
+            const node = build();
+            memos.set(key, { version, node });
+            return node;
+        },
+    };
 
     /** Draws the sidebar section: its rows, each drawn, and the nodes around them. */
     function section() {
