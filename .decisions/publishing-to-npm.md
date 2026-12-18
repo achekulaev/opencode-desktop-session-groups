@@ -13,6 +13,10 @@ The user publishes with a security key in the browser, never with a one-time pas
 - **Publish in a terminal:** npm only offers the browser approval when it runs in one. Without one it fails asking
   for a one-time password. Run it as `script -q <log> npm publish --auth-type=web` in the background, read the
   `https://www.npmjs.com/auth/cli/...` link from its output, `open` it and ask the user to approve with their key.
+- **Open the link at once:** npm gives up on the approval soon after it shows the link, and says so with a misleading
+  404 on `/-/v1/done`. Waiting for the background command to report back is too slow. Run one background command
+  that starts the publish, waits for the link to show up in the log, `open`s it and then waits for npm, as on
+  2026-12-18 for 0.8.3.
 - **Tag:** tag `v<version>` and push the tag when publishing, not when bumping. Ask before publishing; a bump alone
   doesn't mean publish.
 - **What's published:** `files` in `package.json` lists `src` and `gui`, so `docs/`, `test/` and `.decisions/` stay
