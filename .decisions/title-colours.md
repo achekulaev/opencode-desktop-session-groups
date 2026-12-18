@@ -15,3 +15,7 @@ not the time's bold weight:
 The open session's title is always `text-chrome`. So are running, unread and waiting sessions' titles, so they stand
 out: the user asked only for the open one, and agreed to keep these dark. An archived session is drawn at half
 opacity on top of that.
+
+Unread and waiting titles are also `semibold`, as `.sf-session[data-unread] .sf-label` was before 0.8 (font-weight
+600). The 0.8 rewrite dropped it and the user asked for it back on 2026-12-18. A running title isn't bold: its sweep
+draws instead, as before. The time's bold weight still comes only from `recency()`.

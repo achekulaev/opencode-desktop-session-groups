@@ -21,10 +21,10 @@ projects, and keep finished work out of that list without losing it.
 - **Groups and subgroups.** Make as many as you like, nest them with `/`, and collapse the ones you're not working
   on. Drag a session onto a group to move it.
 - **Status at a glance.** A spinner marks running sessions, and a dot marks sessions that finished since you last
-  opened them, as in OpenCode's session list. A session waiting for your answer to a question shows a question mark
-  instead, with its title dark like an unread one. A collapsed group sums up what's inside it, subgroups included: a
-  question mark or spinner takes its count's place while something in it waits or runs, and its count turns the
-  unread colour while something in it is unread.
+  opened them, as in OpenCode's session list, with their titles bold. A session waiting for your answer to a question
+  shows a question mark instead, with its title bold like an unread one. A collapsed group sums up what's inside it,
+  subgroups included: a question mark or spinner takes its count's place while something in it waits or runs, and its
+  count turns the unread colour while something in it is unread.
 - **What needs you comes first.** Inside each group, sessions waiting for your answer and unread ones are listed
   first, then running ones, then the rest, each newest first. The time on each row is when the session last did
   something: a run started or finished. It's dark and bold for the first 5 minutes, dark until 15 and a little
@@ -149,7 +149,7 @@ the section still lists that server's sessions in their groups, but it can't cre
 
 | Row | Shows |
 | --- | --- |
-| Session | A question mark while it or one of its subagents waits for your answer to a question, else a spinner while one of them runs, else a dot when it's unread (red when its last run failed). On hover, a chevron in its place if it started subagents. Its title, dark while unread, waiting for your answer or open, and for 15 minutes after it last did something. When it last did something: `now`, `5m`, `3h`, `2d`, then a date. |
+| Session | A question mark while it or one of its subagents waits for your answer to a question, else a spinner while one of them runs, else a dot when it's unread (red when its last run failed). On hover, a chevron in its place if it started subagents. Its title, dark and bold while unread or waiting for your answer, and dark while open and for 15 minutes after it last did something. When it last did something: `now`, `5m`, `3h`, `2d`, then a date. |
 | Subagent | One step in from the session that started it. A question mark while it or one of its own subagents waits for your answer, else a spinner while one of them runs, else a faint dot, and a chevron on hover if it started subagents. Its title and when it last did something. |
 | Group | An open or closed folder, which turns into a chevron on hover. Its name, and how many sessions it and its subgroups hold. |
 

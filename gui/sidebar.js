@@ -611,7 +611,7 @@ function createSidebar(ctx, deps) {
         const color = selected || unread || asking ? "text-chrome" : recency(entry.updated, now).color;
         const title = working
             ? shimmer(entry.title, Object.assign({}, TITLE, { opacity: dim }), "text-chrome", still)
-            : ui.text(entry.title, TITLE, { color, opacity: dim });
+            : ui.text(entry.title, TITLE, unread || asking ? { color, opacity: dim, weight: "semibold" } : { color, opacity: dim });
         const hint = [entry.title, entry.directory, entry.archived && "Archived", asking && "Waiting for your answer"].filter(Boolean).join("\n");
         const node = frame(
             row,

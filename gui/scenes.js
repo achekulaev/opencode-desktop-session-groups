@@ -12,10 +12,10 @@ const { withAncestors } = require("./groups");
 /**
  * How a session's last run went, as its row shows it:
  * - `read`, the default: it finished, and you've seen it.
- * - `unread`: it finished since you last opened it. A dot, and a dark title.
+ * - `unread`: it finished since you last opened it. A dot, and a dark, bold title.
  * - `failed`: unread, and its last run failed. A red dot.
  * - `running`: it's working now. A spinner, and a shimmering title.
- * - `asking`: it's waiting for your answer to a question. A question mark, and a dark title.
+ * - `asking`: it's waiting for your answer to a question. A question mark, and a dark, bold title.
  * - `new`: it never ran. Its menu offers Delete instead of Archive.
  * @typedef {"read" | "unread" | "failed" | "running" | "asking" | "new"} DemoState
  */

@@ -103,9 +103,22 @@ test("a hovered row shows its menu button, and the menu runs what's picked", asy
     await button.props.onPress();
     await flush();
     assert.equal(opened.anchorKey, button.props.key);
-    // Marked unread, its title turns dark.
+    // Marked unread, its title turns dark and bold.
     const title = find({ children: host.section().rows }, (item) => item.type === "text" && item.content === "Retry failed payment webhooks");
     assert.equal(title.props.color, "text-chrome");
+    assert.equal(title.props.weight, "semibold");
+});
+
+test("unread and waiting titles are bold, others aren't", async () => {
+    const host = load({ demo: "overview" });
+    await flush();
+    const rows = { children: host.section().rows };
+    /** @param {string} title */
+    const weightOf = (title) => find(rows, (item) => item.type === "text" && item.content === title).props.weight;
+    assert.equal(weightOf("Add Apple Pay to checkout"), "semibold", "unread");
+    assert.equal(weightOf("Move CI to GitHub Actions"), "semibold", "unread, failed");
+    assert.equal(weightOf("Pick a feature flag service"), "semibold", "waiting for an answer");
+    assert.equal(weightOf("Retry failed payment webhooks"), "regular", "read");
 });
 
 /** A server's answer. @param {any} json */
