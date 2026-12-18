@@ -11,7 +11,7 @@ OpenCode's own session list sorts sessions by project. This section lets you sor
 projects, and keep finished work out of that list without losing it.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/achekulaev/opencode-desktop-session-groups/main/docs/screenshot.png" width="677" alt="The Session groups section in OpenCode Desktop's sidebar, with sessions in groups and the Ungrouped section" />
+  <img src="https://raw.githubusercontent.com/achekulaev/opencode-desktop-session-groups/main/docs/screenshot.png" width="464" alt="The Session groups section in OpenCode Desktop's sidebar, with sessions and their subagents in groups" />
 </p>
 
 ---
