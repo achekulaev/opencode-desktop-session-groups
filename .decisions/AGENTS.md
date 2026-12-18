@@ -14,6 +14,7 @@ one way and not another. Read this index when a session starts, then only the de
 | [The running sweep](running-sweep.md) | Changing how running rows look, or using `ui.shimmer` or a `slide` loop |
 | [A group's spinner shows only while it's collapsed](group-status-only-collapsed.md) | Changing when a group, Ungrouped or server row shows a spinner, question mark or sweep |
 | [Title colours](title-colours.md) | Changing a session's or subagent's title or time colour, or a title's weight |
+| [RoutedChanged's session has no serverId](routed-changed-has-no-server.md) | Using `Sessions.RoutedChanged`, or the open session isn't highlighted |
 | [Row spacing lives in the rows](row-spacing-in-rows.md) | Changing the space between rows, or the list's height |
 | [Publishing to npm](publishing-to-npm.md) | Bumping the version, tagging or publishing |
 

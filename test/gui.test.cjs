@@ -235,6 +235,30 @@ test("the session header shows the session's group", async () => {
     assert.equal(remove.enabled(), true);
 });
 
+test("the session opened last is drawn as selected", async () => {
+    const server = liveServer();
+    /** @type {any} */
+    let routed = { id: "ses_1", serverId: "local", directory: "/Users/me/work", title: "Fix the login bug" };
+    const RoutedChanged = signal();
+    const host = load({
+        services: Object.assign(server.services, {
+            Sessions: { Routed: () => routed, RoutedChanged, Get: () => routed },
+        }),
+    });
+    await flush();
+    /** @param {string} title */
+    const fill = (title) => {
+        const { rows } = host.section();
+        return find(rows[lines(rows).findIndex((line) => line.startsWith(title))], (item) => item.type === "frame").props.fill;
+    };
+    assert.equal(fill("Fix the login bug"), "surface-press");
+    // Desktop 2.6.4 passes the signal a session without its serverId: the sidebar reads Routed() instead.
+    routed = { id: "ses_2", serverId: "local", directory: "/Users/me", title: "Explore the code" };
+    RoutedChanged.Fire({ id: "ses_2", directory: "/Users/me", title: "Explore the code", busy: false, cost: 0, status: "idle", version: 1 });
+    assert.equal(fill("Explore the code"), "surface-press");
+    assert.equal(fill("Fix the login bug"), undefined);
+});
+
 test("a title takes its time's colour, but stays dark while it's selected", async () => {
     /** @param {string} demo */
     const colors = async (demo) => {

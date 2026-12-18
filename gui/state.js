@@ -73,8 +73,9 @@ function createLiveWorld(ctx, notify) {
 
     const CurrentChanged = /** @type {ScriptSignal<[]>} */ (ctx.CreateSignal());
     let current = keyOf(Sessions.Routed());
-    Sessions.RoutedChanged.Connect((session) => {
-        const next = keyOf(session);
+    // Desktop 2.6.4 passes the signal a session without its serverId, so read the routed session again.
+    Sessions.RoutedChanged.Connect(() => {
+        const next = keyOf(Sessions.Routed());
         if (next && current && next.server === current.server && next.id === current.id) return;
         current = next;
         CurrentChanged.Fire();
