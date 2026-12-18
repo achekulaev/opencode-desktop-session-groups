@@ -14,7 +14,7 @@ one way and not another. Read this index when a session starts, then only the de
 | [The running sweep](running-sweep.md) | Changing how running rows look, or using `ui.shimmer` or a `slide` loop |
 | [A group's spinner shows only while it's collapsed](group-status-only-collapsed.md) | Changing when a group, Ungrouped or server row shows a spinner, question mark or sweep |
 | [Title colours](title-colours.md) | Changing a session's or subagent's title or time colour, or a title's weight |
-| [RoutedChanged's session has no serverId](routed-changed-has-no-server.md) | Using `Sessions.RoutedChanged`, or the open session isn't highlighted |
+| [RoutedChanged's session has no serverId](routed-changed-has-no-server.md) | Using `Sessions.RoutedChanged`, the open session isn't highlighted, or Desktop has a new version |
 | [Row spacing lives in the rows](row-spacing-in-rows.md) | Changing the space between rows, or the list's height |
 | [Publishing to npm](publishing-to-npm.md) | Bumping the version, tagging or publishing |
 
@@ -27,4 +27,7 @@ the change it explains, and add a line to the table above that says when to read
 - **File:** a short slug, such as `plugin-icons-in-list-rows.md`.
 - **Content:** the date, what was found or decided, how it was found out, and what to do because of it. Name the code
   it applies to. Keep it short: a future session reads it before working, not as history.
+- **App bugs:** when the app seems to have a bug its developers may fix, such as behaving unlike its own types or
+  docs, add a note to yourself under **If the app fixes it**: how to check whether a newer version fixed it, and what
+  to do then. That can be removing the workaround, or keeping it when it does no harm.
 - **Changed later:** edit the decision rather than adding a second one, and keep what's still true.

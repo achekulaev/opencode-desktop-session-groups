@@ -12,3 +12,7 @@ server.
   `createLiveWorld()` in `gui/state.js` does. Most of the app's own plugins in its binary do the same.
 - **Test:** "the session opened last is drawn as selected" in `test/gui.test.cjs` fires the signal with such a
   session.
+- **If the app fixes it:** this looks like an app bug that a later Desktop version may fix. To check, add a probe to
+  the handler in `gui/state.js` that shows `Object.keys(session)`, then open another session. If `serverId` is back,
+  keep the workaround anyway, since reading `Sessions.Routed()` works either way. Note here the version that fixed
+  it, but keep the stand-in session in the test, so older versions keep working.
