@@ -1,0 +1,28 @@
+# Decisions
+
+Each file here records one thing a future session would otherwise have to find out again: how the app behaves where
+its docs say otherwise or say nothing, a workaround and why it's needed, or a choice the user made to do something
+one way and not another. Read this index when a session starts, then only the decisions that touch the task.
+
+| Decision | Read it when |
+| --- | --- |
+| [Desktop 2.6.1 rewrite](desktop-2-6-1-rewrite.md) | Working anywhere in `gui/`, or wondering why there's no Electron or `.tsx` code |
+| [Checking a change in the app](checking-changes-in-the-app.md) | Any change to what the section shows, before telling the user it works |
+| [Plugin icons in list rows](plugin-icons-in-list-rows.md) | Using an icon from `gui/icons/`, or an icon draws as a plain closed folder |
+| [Menu icons don't draw](menu-icons-dont-draw.md) | Changing a menu, or a menu shows no icons |
+| [A field needs its own memo](editor-fields-need-their-own-memo.md) | Adding or changing a `ui.field`, or a `view.Memo` around one |
+| [The running sweep](running-sweep.md) | Changing how running rows look, or using `ui.shimmer` or a `slide` loop |
+| [Title colours](title-colours.md) | Changing a session's or subagent's title or time colour |
+| [Row spacing lives in the rows](row-spacing-in-rows.md) | Changing the space between rows, or the list's height |
+| [Publishing to npm](publishing-to-npm.md) | Bumping the version, tagging or publishing |
+
+## Writing one
+
+Write a decision when you find something tricky, such as the app behaving unlike its docs or a workaround that looks
+odd without its reason, or when the user decides something must be done a certain way. Add it in the same commit as
+the change it explains, and add a line to the table above that says when to read it.
+
+- **File:** a short slug, such as `plugin-icons-in-list-rows.md`.
+- **Content:** the date, what was found or decided, how it was found out, and what to do because of it. Name the code
+  it applies to. Keep it short: a future session reads it before working, not as history.
+- **Changed later:** edit the decision rather than adding a second one, and keep what's still true.

@@ -1,5 +1,18 @@
 # Notes for agents
 
+## Decisions
+
+`.decisions/` records what earlier sessions found out the hard way, and choices the user made, so you don't have to
+find them out again.
+
+- **When a session starts:** read [.decisions/AGENTS.md](.decisions/AGENTS.md), the index. It says when to read
+  each decision.
+- **Before working on something:** read the decisions the index lists for it, and follow them.
+- **When you find something tricky, or the user decides how something must be done:** write a decision for it, as
+  the index describes, in the same commit as the change. Tricky means a future session would otherwise get it wrong
+  or find it out again: the app behaving unlike its docs or saying nothing, a workaround that looks odd without its
+  reason, or a measurement that took several tries. A decision that turns out wrong or out of date: fix it.
+
 ## Demo mode
 
 Demo mode makes the sidebar's Session groups section show made-up groups and sessions instead of the user's own, so
