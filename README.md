@@ -22,9 +22,9 @@ projects, and keep finished work out of that list without losing it.
   on. Drag a session onto a group to move it.
 - **Status at a glance.** A spinner marks running sessions, and a dot marks sessions that finished since you last
   opened them, as in OpenCode's session list. A session waiting for your answer to a question shows a question mark
-  instead, with its title dark like an unread one. A group sums up what's inside it, subgroups included: a question
-  mark or spinner takes its count's place while something in it waits or runs, and its count turns the unread colour
-  while it's collapsed.
+  instead, with its title dark like an unread one. A collapsed group sums up what's inside it, subgroups included: a
+  question mark or spinner takes its count's place while something in it waits or runs, and its count turns the
+  unread colour while something in it is unread.
 - **What needs you comes first.** Inside each group, sessions waiting for your answer and unread ones are listed
   first, then running ones, then the rest, each newest first. The time on each row is when the session last did
   something: a run started or finished. It's dark and bold for the first 5 minutes, dark until 15 and a little
@@ -155,8 +155,9 @@ the section still lists that server's sessions in their groups, but it can't cre
 
 A group's count changes in three cases:
 
-- **Something is running:** a spinner takes the count's place while any session inside the group runs, subgroups
-  included, whether the group is open or collapsed. Hover the group to see its count.
+- **Something is running while it's collapsed:** a spinner takes the count's place while any session inside the
+  group runs, subgroups included. Open the group, and its sessions show their own spinners. Hover the group to see
+  its count.
 - **Something waits for your answer:** a question mark takes the count's place, in the same way and before the
   spinner.
 - **Something is unread while it's collapsed:** the count turns the unread colour. Open the group, and its sessions

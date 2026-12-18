@@ -240,7 +240,7 @@ test("a title takes its time's colour, but stays dark while it's selected", asyn
     assert.equal(colorOf("Review PR: parser test coverage"), "text-chrome");
 });
 
-test("a group shows a spinner while a session in a subgroup runs, open or collapsed", async () => {
+test("a group shows a spinner while a session inside it runs, subgroups included, only while it's collapsed", async () => {
     const now = Date.now();
     const server = liveServer({
         ses_3: {
@@ -255,9 +255,18 @@ test("a group shows a spinner while a session in a subgroup runs, open or collap
     const host = load({ services: server.services });
     await flush();
     server.events["session."].Fire({ type: "session.execution.started", data: { sessionID: "ses_3" }, serverId: "local" });
-    const { rows } = host.section();
-    const work = lines(rows).findIndex((line) => line.startsWith("Work"));
-    assert.ok(find(rows[work], (item) => item.type === "loader"), "Work shows its subgroup's spinner");
+    /** @param {string} title */
+    const spins = (title) => {
+        const { rows } = host.section();
+        return !!find(rows[lines(rows).findIndex((line) => line.startsWith(title))], (item) => item.type === "loader");
+    };
+    assert.ok(spins("Draft the client report"), "the session shows its spinner");
+    assert.ok(!spins("Work"), "open, Work leaves the spinner to its rows");
+    assert.ok(!spins("Client"), "open, Client leaves the spinner to its rows");
+    pressRow(host, "Client");
+    assert.ok(spins("Client"), "collapsed, Client shows its session's spinner");
+    pressRow(host, "Work");
+    assert.ok(spins("Work"), "collapsed, Work shows its subgroup's spinner");
 });
 
 /** How tall the rows are, as the list lays them out: each holds the space above it. @param {any[]} rows */

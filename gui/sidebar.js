@@ -399,7 +399,7 @@ function createSidebar(ctx, deps) {
         /** @param {Row[]} rows @param {GroupNode} node @param {number} depth */
         function pushGroup(rows, node, depth) {
             const open = expanded(node.path);
-            // A group shows what runs or waits anywhere inside it, open or collapsed.
+            // A collapsed group shows what runs or waits anywhere inside it. Open, its rows show their own.
             rows.push({
                 key: `g\n${server.key}\n${node.path}`,
                 height: ROW,
@@ -408,8 +408,8 @@ function createSidebar(ctx, deps) {
                 node,
                 depth,
                 open,
-                working: anyWorking(node),
-                asking: anyAsking(node),
+                working: !open && anyWorking(node),
+                asking: !open && anyAsking(node),
                 // A collapsed group hides its rows, so its count shows when anything inside is unread.
                 unread: !open && anyUnread(node),
             });
@@ -429,8 +429,8 @@ function createSidebar(ctx, deps) {
                 server,
                 count: list.length,
                 open,
-                working: list.some((entry) => server.working(entry.id)),
-                asking: list.some((entry) => server.asking(entry.id)),
+                working: !open && list.some((entry) => server.working(entry.id)),
+                asking: !open && list.some((entry) => server.asking(entry.id)),
                 unread: !open && list.some(shownUnread),
             });
             if (open) for (const entry of list) pushSession(rows, entry, 1);
@@ -470,8 +470,8 @@ function createSidebar(ctx, deps) {
                 server,
                 open,
                 count: sum.count,
-                working: sum.working,
-                asking: sum.asking,
+                working: !open && sum.working,
+                asking: !open && sum.asking,
                 unread: !open && sum.unread,
             });
             if (!open) return;
@@ -728,7 +728,7 @@ function createSidebar(ctx, deps) {
         const lines = groupMenu(server, path, archived);
         const label = "Group actions";
         const menu = () => void openMenu(row.key, label, lines, menuAt(row.key));
-        const busy = !row.open && row.working && !row.asking;
+        const busy = row.working && !row.asking;
         const name = busy
             ? shimmer(node.name, Object.assign({}, NAME, { opacity: dim }), "text-chrome", still)
             : ui.text(node.name, NAME, { color: "text-chrome", opacity: dim });
@@ -776,7 +776,7 @@ function createSidebar(ctx, deps) {
                     },
                     compact([
                         ui.box(SLOT, [toggle(row.open, hot)]),
-                        !row.open && row.working && !row.asking
+                        row.working && !row.asking
                             ? shimmer("Ungrouped", NAME, "text-muted", still)
                             : ui.text("Ungrouped", NAME, { color: "text-muted" }),
                         ui.spacer(),
@@ -816,7 +816,7 @@ function createSidebar(ctx, deps) {
                 },
                 compact([
                     ui.box(SLOT, [toggle(row.open, hot, "server")]),
-                    !row.open && row.working && !row.asking
+                    row.working && !row.asking
                         ? shimmer(server.name(), Object.assign({}, NAME, { weight: "semibold" }), "text-chrome", still)
                         : ui.text(server.name(), NAME, { color: "text-chrome", weight: "semibold" }),
                     !connected && ui.text("Not connected", META, { color: "text-faint", truncate: true, shrink: true, minW: 0 }),
