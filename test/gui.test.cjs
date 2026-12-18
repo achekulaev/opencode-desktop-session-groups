@@ -33,6 +33,11 @@ test("the overview scene shows groups, collapsed groups and the current session"
     assert.ok(shown.some((line) => line.startsWith("Mobile app")));
     assert.ok(!shown.some((line) => line.startsWith("Push notification opt-in screen")));
     assert.ok(!shown.some((line) => line.startsWith("Coupon codes apply twice")));
+    // An open group's folder is open. The list's rows find the plugin's own icon only by its name with the plugin's id.
+    /** @param {string} name */
+    const folder = (name) => find(rows[shown.findIndex((line) => line.startsWith(name))], (item) => item.type === "icon").content;
+    assert.equal(folder("Checkout"), "session-groups:folder-open");
+    assert.equal(folder("Mobile app"), "folder");
     // The current session's row scrolls into view, and it's drawn as selected.
     const current = shown.findIndex((line) => line.startsWith("Weekly dependency updates"));
     assert.equal(list.props.scrollToIndex, current);

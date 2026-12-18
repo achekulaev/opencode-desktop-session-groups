@@ -709,9 +709,12 @@ function createSidebar(ctx, deps) {
         };
     }
 
+    /** The plugin's open folder icon. The list's rows find the plugin's own icons only by a name with its id. */
+    const folderOpen = `${ctx.id}:folder-open`;
+
     /** A group's folder, open while it's expanded; on hover the expand chevron. @param {boolean} open @param {boolean} hot @param {IconName} [icon] */
     const toggle = (open, hot, icon) =>
-        hot ? chevron(open) : ui.icon(icon || (open ? "folder-open" : "folder"), { size: 16, color: "icon-weak" });
+        hot ? chevron(open) : ui.icon(icon || (open ? folderOpen : "folder"), { size: 16, color: "icon-weak" });
 
     /** @param {Row} row @param {boolean} hot */
     function groupRow(row, hot) {
