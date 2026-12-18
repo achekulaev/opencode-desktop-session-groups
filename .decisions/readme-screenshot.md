@@ -8,10 +8,12 @@ heading. The Recent list holds the user's real sessions, so it must stay out. No
 - **Scene:** `npm run demo` shows the overview scene. If the section's height was dragged, run **Show demo scene…**
   and pick the overview scene again: that puts the section back at its first height. Ask the user to keep the
   pointer off the sidebar while you capture it.
-- **Capture:** `screencapture -x` the whole screen into its own file, and keep it until the user approves the crop.
-  A later capture under the same name loses the one the user liked. Find the window's left and top edges, the
-  session pane's border on the right and the top of "Recent" from pixel colours, and crop between them. The 0.8.3
-  shot is 914×1532 pixels.
+- **Capture:** capture only the OpenCode window, never the whole screen, where the user's other apps show. See
+  [Checking a change in the app](checking-changes-in-the-app.md) for `screencapture -l`. Save it under its own name
+  and keep it until the user approves the crop: a later capture under the same name loses the one the user liked.
+  Find the session pane's border on the right and the top of "Recent" from pixel colours, and crop from the window's
+  top-left corner to them. The window's rounded corner comes out transparent. At the overview scene's first height
+  the shot is 914×1335 pixels, `-crop 914x1335+0+0` of the window.
 - **README:** the `<img>` width is half the image's pixel width, since the screen is at 2× scale.
 - **Before pushing:** show the user the new image, with `open docs/screenshot.png`, then commit it as `Update the
   README's screenshot`. Turn demo mode off first with `npm run build`.
