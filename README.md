@@ -29,7 +29,8 @@ projects, and keep finished work out of that list without losing it.
   first, then running ones, then the rest, each newest first. The time on each row is when the session last did
   something: a run started or finished. It's dark and bold for the first 5 minutes, dark until 15 and a little
   lighter for the rest of the day, so what you just worked on is easy to spot. It fades once it shows a date, a
-  week on. The title is dark for those first 15 minutes too.
+  week on. The title takes the time's colour, though it stays dark while it's open, running, unread or waiting for
+  your answer.
 - **Subagents on demand.** A session that started subagents gets a chevron on hover. Click it to list them under the
   session, as running or idle. They stay hidden until you do, and the subagent you're reading always shows.
 - **A folder for each group.** Give a group a default folder, and its new sessions start there.

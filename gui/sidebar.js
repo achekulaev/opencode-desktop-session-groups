@@ -24,8 +24,6 @@ const SEPARATOR = 9;
 const MINUTE = 60000;
 const DAY = 24 * 60 * MINUTE;
 const WEEK = 7 * DAY;
-/** How long a session's title stays dark after it last did something. */
-const FRESH = 15 * MINUTE;
 /** How long typing pauses before the search asks the servers for matching subagents, in seconds. */
 const SEARCH_DELAY = 0.25;
 const SEARCH_KEY = "sg-search";
@@ -74,7 +72,7 @@ function age(time, now, locale) {
 
 /**
  * An age's look: bold in the text colour for 5 minutes, then plain until 15, in muted text for the rest of the day, and
- * faded once it's a date.
+ * faded once it's a date. A session's title takes its age's colour, but not its weight.
  * @param {number} time @param {number} now
  * @returns {UiTextProps}
  */
@@ -92,8 +90,7 @@ const compact = (nodes) => /** @type {UiNode[]} */ (nodes.filter(Boolean));
 
 /**
  * A running text's sweep. Its band crosses `travel` points from just before the text in `period` seconds, easing in and
- * out, in two layers: soft edges in the colour of a title over 15 minutes old around a core in that of a date over a
- * week old.
+ * out, in two layers: soft edges in the colour of an age from a day to a week around a core in that of a date.
  */
 const SWEEP = Object.freeze({ travel: 528, period: 1.73, edge: 28, core: 40 });
 
@@ -611,7 +608,7 @@ function createSidebar(ctx, deps) {
         const dim = entry.archived && !selected ? 0.5 : 1;
         const lines = sessionMenu(server, entry);
         const label = "Session actions";
-        const color = selected || unread || asking || now - entry.updated < FRESH ? "text-chrome" : "text-faint";
+        const color = selected || unread || asking ? "text-chrome" : recency(entry.updated, now).color;
         const title = working
             ? shimmer(entry.title, Object.assign({}, TITLE, { opacity: dim }), "text-chrome", still)
             : ui.text(entry.title, TITLE, { color, opacity: dim });
@@ -679,7 +676,7 @@ function createSidebar(ctx, deps) {
         const working = server.working(id) && !asking;
         const title = working
             ? shimmer(entry.title, TITLE, "text-chrome", still)
-            : ui.text(entry.title, TITLE, { color: selected || now - entry.updated < FRESH ? "text-chrome" : "text-faint" });
+            : ui.text(entry.title, TITLE, { color: selected ? "text-chrome" : recency(entry.updated, now).color });
         return indent(
             row,
             frame(

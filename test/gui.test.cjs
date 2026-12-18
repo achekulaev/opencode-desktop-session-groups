@@ -217,14 +217,22 @@ test("the session header shows the session's group", async () => {
     assert.equal(remove.enabled(), true);
 });
 
-test("a title stays dark for 15 minutes after its session last did something", async () => {
-    const host = load({ demo: "subagents" });
-    await flush();
-    const rows = { children: host.section().rows };
-    /** @param {string} title */
-    const colorOf = (title) => find(rows, (item) => item.type === "text" && item.content === title).props.color;
+test("a title takes its time's colour, but stays dark while it's selected", async () => {
+    /** @param {string} demo */
+    const colors = async (demo) => {
+        const host = load({ demo });
+        await flush();
+        const rows = { children: host.section().rows };
+        return (/** @type {string} */ title) => find(rows, (item) => item.type === "text" && item.content === title).props.color;
+    };
+    let colorOf = await colors("subagents");
     assert.equal(colorOf("Weekly dependency updates"), "text-chrome");
-    assert.equal(colorOf("Retry failed payment webhooks"), "text-faint");
+    assert.equal(colorOf("Retry failed payment webhooks"), "text-muted");
+    assert.equal(colorOf("Find where totals are rounded"), "text-chrome", "a subagent's too");
+    colorOf = await colors("questions");
+    assert.equal(colorOf("Docs: plugin API examples"), "text-faint");
+    // The current session last did something 4 hours ago.
+    assert.equal(colorOf("Review PR: parser test coverage"), "text-chrome");
 });
 
 test("a group shows a spinner while a session in a subgroup runs, open or collapsed", async () => {
