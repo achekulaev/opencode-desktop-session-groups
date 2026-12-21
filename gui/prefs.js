@@ -8,7 +8,8 @@ const HEIGHT = Object.freeze({ initial: 360, min: 120, max: 1200 });
 
 /**
  * @typedef {object} ServerPrefsValue
- * @property {string[]} collapsed Collapsed group paths, and `UNGROUPED` for the Ungrouped section.
+ * @property {string[]} collapsed Collapsed group paths, and `UNGROUPED` for the Ungrouped section. The Archive view's
+ *   keys have a prefix, so it keeps its own fold of the same tree.
  * @property {string[]} unread Sessions the user marked unread here. Opening one clears its mark.
  */
 
@@ -16,7 +17,7 @@ const HEIGHT = Object.freeze({ initial: 360, min: 120, max: 1200 });
  * @typedef {object} PrefsValue
  * @property {string[]} collapsed The app's own server's collapsed group paths, and `UNGROUPED`.
  * @property {string[]} unread Sessions of the app's own server the user marked unread here.
- * @property {boolean} showArchived
+ * @property {boolean} showArchived The Archive view is open instead of the active list.
  * @property {Record<string, ServerPrefsValue>} servers Every other server's collapsed groups and unread marks, by key.
  * @property {string[]} collapsedServers Server sections shown collapsed, by key, while the section lists several.
  * @property {number} height The most the section's list takes, in points, before it scrolls.

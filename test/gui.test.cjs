@@ -377,3 +377,135 @@ test("the line under the list stays where it was dragged, and only rows that out
     pressRow(host, "Mobile app");
     assert.equal(host.section().list.props.h, 200);
 });
+
+/** The toolbar's archive button. @param {any} host */
+const archiveButton = (host) => find(host.section().root, (item) => item.type === "iconButton" && item.props.key === "sg-archived");
+
+test("the Archive view shows archived sessions and groups in their group tree, with the way back", async () => {
+    const host = load({ demo: "archive" });
+    await flush();
+    const { rows, root, list } = host.section();
+    const shown = lines(rows);
+    // The heading sits over the list, not in it, so it stays in sight as the archive scrolls.
+    assert.ok(!shown.some((line) => line.startsWith("Archived")));
+    const heading = find(root, (item) => item.props && item.props.key === "sg-archive-head");
+    assert.deepEqual(texts(heading), ["Archived", "5", "Back to sessions"]);
+    const back = find(heading, (item) => item.type === "frame" && item.props.key === "sg-archive-back");
+    assert.equal(back.props.label, "Back to sessions");
+    assert.ok(find(back, (item) => item.type === "icon" && item.content === "chevron-left"));
+    assert.equal(find(back, (item) => item.type === "text").props.weight, "regular");
+    // The archived group tree holds the archived sessions and groups, with their counts.
+    assert.ok(shown.some((line) => line.startsWith("Acme Store 5")));
+    assert.ok(shown.some((line) => line.startsWith("Checkout 1")));
+    assert.ok(shown.some((line) => line.startsWith("Holiday sale 2")));
+    assert.ok(shown.some((line) => line.startsWith("Mobile app 1")));
+    for (const title of ["Coupon codes apply twice", "Holiday banner on the home page", "Gift card checkout", "Add tests for the cart screen", "Plan the Q3 roadmap"])
+        assert.ok(shown.some((line) => line.startsWith(title)), `${title} shows`);
+    // Active sessions, and groups with nothing archived, stay out.
+    assert.ok(!shown.some((line) => line.startsWith("Fix rounding in invoice totals")));
+    assert.ok(!shown.some((line) => line.startsWith("Open source")));
+    assert.ok(!shown.some((line) => line.startsWith("Ungrouped")));
+    // The way back shows the active list again, with archived sessions and groups out of it.
+    back.props.onPress();
+    const active = lines(host.section().rows);
+    assert.ok(active.some((line) => line.startsWith("Fix rounding in invoice totals")));
+    assert.ok(!active.some((line) => line.startsWith("Holiday sale")));
+    assert.ok(!active.some((line) => line.startsWith("Coupon codes apply twice")));
+});
+
+test("the archive button switches to its own view, and the Archive view folds groups on its own", async () => {
+    const host = load({ demo: "overview" });
+    await flush();
+    assert.equal(archiveButton(host).props.pressed, false);
+    archiveButton(host).props.onPress();
+    assert.equal(archiveButton(host).props.pressed, true);
+    assert.equal(archiveButton(host).props.label, "Back to active sessions");
+    const { root, rows } = host.section();
+    assert.equal(find(root, (item) => item.type === "field").props.placeholder, "Search archived sessions and groups");
+    assert.equal(find(root, (item) => item.type === "iconButton" && item.props.key === "sg-new-group").props.disabled, true);
+    let shown = lines(rows);
+    assert.ok(!shown.some((line) => line.startsWith("Fix rounding in invoice totals")));
+    // Mobile app is collapsed in the active list, but the Archive view keeps its own fold of the same tree.
+    assert.ok(shown.some((line) => line.startsWith("Add tests for the cart screen")));
+    pressRow(host, "Acme Store");
+    assert.ok(!lines(host.section().rows).some((line) => line.startsWith("Checkout")));
+    // Back in the active list, its groups keep their own fold.
+    archiveButton(host).props.onPress();
+    shown = lines(host.section().rows);
+    assert.ok(shown.some((line) => line.startsWith("Checkout")));
+    assert.ok(!shown.some((line) => line.startsWith("Push notification opt-in screen")));
+    assert.equal(find(host.section().root, (item) => item.type === "field").props.placeholder, "Search sessions and groups");
+});
+
+test("switching to the Archive view and back starts each at its top, and the line under the list stays put", async () => {
+    const host = load({ demo: "overview" });
+    await flush();
+    dragLine(host, 200);
+    const before = host.section().list.props;
+    assert.equal(before.h, 200);
+    assert.equal(before.scrollToIndex, undefined);
+    archiveButton(host).props.onPress();
+    const { root, list } = host.section();
+    const heading = find(root, (item) => item.props && item.props.key === "sg-archive-head");
+    assert.equal(list.props.scrollToIndex, 0);
+    // The heading and the space under it come out of the list's height.
+    assert.equal(heading.props.h + 6 + list.props.h, 200);
+    archiveButton(host).props.onPress();
+    const back = host.section();
+    assert.equal(back.list.props.scrollToIndex, 0);
+    assert.equal(back.list.props.h, 200);
+    assert.ok(!find(back.root, (item) => item.props && item.props.key === "sg-archive-head"));
+});
+
+test("the Archive view searches the archive, while the active search still finds archived sessions", async () => {
+    const host = load({ demo: "archive" });
+    await flush();
+    const editor = find(host.section().root, (item) => item.type === "field").props.editor;
+    editor.SetText("rounding");
+    let shown = lines(host.section().rows);
+    assert.ok(!shown.some((line) => line.startsWith("Fix rounding in invoice totals")));
+    assert.ok(shown.some((line) => line.includes("Nothing matches")));
+    editor.SetText("cart");
+    shown = lines(host.section().rows);
+    assert.ok(shown.some((line) => line.startsWith("Add tests for the cart screen")));
+    assert.ok(!shown.some((line) => line.startsWith("Upgrade React Native")));
+    // In the active list, the same search finds the archived session too.
+    archiveButton(host).props.onPress();
+    shown = lines(host.section().rows);
+    assert.ok(shown.some((line) => line.startsWith("Add tests for the cart screen")));
+});
+
+test("archived sessions leave the active counts, and an empty Archive view says so", async () => {
+    const now = Date.now();
+    const server = liveServer({
+        ses_3: {
+            id: "ses_3",
+            title: "Old work",
+            time: { created: now - 20000, busy: now - 18000, idle: now - 15000, viewed: now - 15000, archived: now - 10000 },
+            metadata: { "session-groups": { group: "Work" } },
+            location: { directory: "/Users/me/work" },
+            tokens: { input: 10, output: 10 },
+        },
+    });
+    const host = load({ services: server.services });
+    await flush();
+    const count = (/** @type {string} */ title) => {
+        const { rows } = host.section();
+        const row = rows[lines(rows).findIndex((line) => line.startsWith(title))];
+        const badge = find(row, (item) => item.type === "text" && /^\d+$/.test(String(item.content)));
+        return badge && badge.content;
+    };
+    assert.equal(count("Work"), "1");
+    assert.ok(!lines(host.section().rows).some((line) => line.startsWith("Old work")));
+    archiveButton(host).props.onPress();
+    const archived = lines(host.section().rows);
+    assert.ok(archived.some((line) => line.startsWith("Work 1")));
+    assert.ok(archived.some((line) => line.startsWith("Old work")));
+    assert.ok(!archived.some((line) => line.startsWith("Fix the login bug")));
+    assert.equal(count("Work"), "1");
+    // A server with nothing archived shows the empty Archive view.
+    const empty = load({ services: liveServer().services });
+    await flush();
+    archiveButton(empty).props.onPress();
+    assert.ok(lines(empty.section().rows).some((line) => line.includes("No archived sessions or groups.")));
+});

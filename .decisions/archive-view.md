@@ -1,0 +1,29 @@
+# Archive is its own view
+
+2026-12-19. The user's choice.
+
+Archived sessions and groups were shown inline in the active list under the archive button's toggle, which made the
+list grow without bound as archives accumulated. The user chose a dedicated **Archive view** that keeps the group tree
+rather than a flat list:
+
+- The archive button at the top of the section switches the whole list to the Archive view, and **Back to sessions**
+  in its heading (or the button again) returns to the active list. The saved `showArchived` pref now says the
+  Archive view is open; it no longer means inline archived rows.
+- The heading (`archiveHeading` in `gui/sidebar.js`) sits over the virtual list, not as its first row. As a row, the
+  list opened with the heading just out of sight above its top (2026-12-21, the user saw it), likely because the
+  virtual list keeps the row at its top in place as rows change. Outside the list it stays in sight however far the
+  archive scrolls. It takes its height and the body's
+  gap from the list's, so the line under the list doesn't move when the view switches. Each switch also passes
+  `scrollToIndex: 0`, so the other view starts at its top.
+- **Back to sessions** is a `ui.frame` with the app's `chevron-left` icon and regular-weight text, not a `ui.button`:
+  the user wanted it non-bold with a shallow `<` before it, and `ui.button` has no weight of its own.
+- The Archive view builds the same group/subgroup tree from archived sessions and archived groups, adding the active
+  ancestor groups that hold them, and hides groups with nothing archived. Archived sessions and groups are drawn at
+  full opacity there: the view is read on purpose, unlike an archived search result mixed into the active list, which
+  stays dimmed (`gui/sidebar.js`, `serverView`, `rows`, `archiveHeading`).
+- Its collapsed groups and servers use keys prefixed with `ARCHIVE_KEY` in the shared `collapsed` and
+  `collapsedServers` prefs, so folding the archive tree doesn't fold the active list and vice versa.
+- Search in the Archive view looks through archived sessions and groups only. Search in the active list still finds
+  archived sessions too, as before. Active group counts no longer include archived sessions.
+- In the Archive view only archived groups have a menu (restore or delete); active parent groups are just containers
+  there. New group in the toolbar is disabled while the Archive view is open.

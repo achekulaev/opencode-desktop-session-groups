@@ -35,7 +35,6 @@ const NO_GROUP = "\u0000none";
 function createServerActions(shared, server, prefs) {
     const { Toast, Dialog, Tabs } = shared;
     const { index, settings, writer } = server;
-    const showArchived = () => shared.prefs.get().showArchived;
 
     /** @param {string} title @param {unknown} error */
     const fail = (title, error) => void Toast.Show({ variant: "error", title, description: groups.errorMessage(error) });
@@ -513,17 +512,12 @@ function createServerActions(shared, server, prefs) {
         isGroupArchived,
         folderFor,
         home: () => settings.home(),
-        /**
-         * Sessions the sidebar shows as unread: waiting for an answer, or unread and not working. Archived ones only
-         * while archived ones are shown.
-         */
+        /** Sessions the active list shows as unread: waiting for an answer, or unread and not working. Archived ones show in their own view. */
         unreadCount: () =>
             index
                 .entries()
                 .filter(
-                    (entry) =>
-                        (showArchived() || !entry.archived) &&
-                        (server.asking(entry.id) || (unread(entry) && !server.working(entry.id))),
+                    (entry) => !entry.archived && (server.asking(entry.id) || (unread(entry) && !server.working(entry.id))),
                 ).length,
         open,
         newSession,

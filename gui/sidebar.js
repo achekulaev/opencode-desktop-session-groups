@@ -27,6 +27,8 @@ const WEEK = 7 * DAY;
 /** How long typing pauses before the search asks the servers for matching subagents, in seconds. */
 const SEARCH_DELAY = 0.25;
 const SEARCH_KEY = "sg-search";
+/** Keys the Archive view folds its groups and servers with start with this, apart from the active list's. */
+const ARCHIVE_KEY = "\u0000archive";
 
 const FRAME = Object.freeze({
     direction: "row",
@@ -185,6 +187,8 @@ function createSidebar(ctx, deps) {
 
     /** The current session's row, to scroll into view once it shows. @type {string | undefined} */
     let reveal;
+    /** Whether the list showed the Archive view when it was last drawn. Undefined until then. @type {boolean | undefined} */
+    let shownArchive;
 
     /** Reduced motion is on: running texts don't sweep. */
     let still = false;
@@ -287,13 +291,15 @@ function createSidebar(ctx, deps) {
      * One server's groups and sessions, for one build of the list.
      * @param {ServerActions} server
      * @param {string} needle
+     * @param {boolean} archiveView The Archive view: archived groups and sessions only, in their group tree.
      */
-    function serverView(server, needle) {
+    function serverView(server, needle, archiveView) {
         const { index, subagents } = server.data;
         const searching = needle.length > 0;
         const current = world.current();
         const here = current && current.server === server.key ? current.id : undefined;
-        const showArchived = actions.showArchived();
+        /** The Archive view keeps its own fold of groups and servers, apart from the active list. @param {string} key */
+        const viewKey = (key) => (archiveView ? `${ARCHIVE_KEY}\n${key}` : key);
 
         /**
          * The subagents from a root session down to the given one, top first, with that root session. Undefined for a
@@ -334,20 +340,28 @@ function createSidebar(ctx, deps) {
                 .split("/")
                 .some((name) => name.includes(needle));
 
-        // While searching, a root session also shows for its matching subagents.
-        const sessions = index
-            .entries()
-            .filter((entry) =>
-                searching
-                    ? entry.title.toLowerCase().includes(needle) ||
-                      groups.basename(entry.directory).toLowerCase().includes(needle) ||
-                      (entry.group !== undefined && groupMatches(entry.group)) ||
-                      matches.has(entry.id)
-                    : showArchived || !entry.archived,
-            );
+        /** Whether a root session matches the search: its title, folder, group, or a matching subagent. @param {SessionEntry} entry */
+        const matchesQuery = (entry) =>
+            entry.title.toLowerCase().includes(needle) ||
+            groups.basename(entry.directory).toLowerCase().includes(needle) ||
+            (entry.group !== undefined && groupMatches(entry.group)) ||
+            matches.has(entry.id);
+
+        // While searching in the active list, results include archived sessions and groups, so search finds everything.
+        // The Archive view searches the archive alone. Without a search, each view shows only its own sessions.
+        const sessions = index.entries().filter((entry) => {
+            if (searching) return archiveView ? !!entry.archived && matchesQuery(entry) : matchesQuery(entry);
+            return archiveView ? !!entry.archived : !entry.archived;
+        });
         // An archived group still shows while it holds a session that isn't archived, such as one restored in the app.
         const known = server.knownGroups();
-        const paths = searching || showArchived ? known : known.filter((path) => !server.isGroupArchived(path));
+        // The Archive view keeps the tree: archived groups with their ancestors, and the groups archived sessions sit in
+        // (buildTree adds their paths and ancestors). An active group with nothing archived doesn't show there.
+        const paths = archiveView
+            ? Array.from(groups.withAncestors(known.filter((path) => server.isGroupArchived(path))))
+            : searching
+              ? known
+              : known.filter((path) => !server.isGroupArchived(path));
         const tree = groups.buildTree(
             paths,
             sessions,
@@ -355,7 +369,8 @@ function createSidebar(ctx, deps) {
         );
 
         /** @param {string} key */
-        const expanded = (key) => searching || !server.isCollapsed(key);
+        const expanded = (key) => searching || !server.isCollapsed(viewKey(key));
+        const archivedCount = index.entries().filter((entry) => !!entry.archived).length;
 
         /** Unread as its row shows it: a working session shows its spinner instead, and one waiting for an answer counts. @param {SessionEntry} entry */
         const shownUnread = (entry) => server.asking(entry.id) || (server.unread(entry) && !server.working(entry.id));
@@ -392,7 +407,7 @@ function createSidebar(ctx, deps) {
 
         /** @param {Row[]} rows @param {SessionEntry} entry @param {number} depth */
         function pushSession(rows, entry, depth) {
-            rows.push({ key: sessionKey(server.key, entry.id), height: ROW, kind: "session", server, entry, depth, here, searching });
+            rows.push({ key: sessionKey(server.key, entry.id), height: ROW, kind: "session", server, entry, depth, here, searching, archiveView });
             pushSubagents(rows, entry.id, depth + 1);
         }
 
@@ -408,6 +423,8 @@ function createSidebar(ctx, deps) {
                 node,
                 depth,
                 open,
+                archiveView,
+                collapseKey: viewKey(node.path),
                 count: node.count,
                 working: !open && anyWorking(node),
                 asking: !open && anyAsking(node),
@@ -430,6 +447,8 @@ function createSidebar(ctx, deps) {
                 server,
                 count: list.length,
                 open,
+                archiveView,
+                collapseKey: viewKey(UNGROUPED),
                 working: !open && list.some((entry) => server.working(entry.id)),
                 asking: !open && list.some((entry) => server.asking(entry.id)),
                 unread: !open && list.some(shownUnread),
@@ -447,22 +466,32 @@ function createSidebar(ctx, deps) {
         /** The server's groups and sessions, as the list shows them while it shows one server. @param {Row[]} rows */
         function pushBody(rows) {
             if (index.status() !== "ready") return pushStatus(rows);
+            if (!archiveView && server.data.settings.missing() && !searching)
+                rows.push({
+                    key: `p\n${server.key}`,
+                    height: NOTE,
+                    kind: "note",
+                    text: "The plugin isn’t installed on this server, so its groups have no default folder or context.",
+                });
             for (const node of tree.roots) pushGroup(rows, node, 0);
-            if (!searching && tree.roots.length === 0)
+            if (!archiveView && !searching && tree.roots.length === 0)
                 rows.push({
                     key: `m\n${server.key}`,
                     height: MESSAGE,
                     kind: "message",
                     text: "No groups yet. Make one with the folder button above, then drag sessions onto it or pick Move to group… in a session’s menu.",
                 });
-            if (!searching || tree.ungrouped.length > 0) pushUngrouped(rows);
+            if (tree.ungrouped.length > 0 || (!archiveView && !searching)) pushUngrouped(rows);
         }
 
         /** The server's name, with its groups and sessions under it while it's open. @param {Row[]} rows @param {boolean} first */
         function pushSection(rows, first) {
             if (searching && empty) return;
+            // The Archive view lists only servers that hold something archived.
+            if (archiveView && !searching && empty && index.status() === "ready") return;
             if (!first) rows.push({ key: `-\n${server.key}`, height: SEPARATOR, kind: "separator" });
-            const open = searching || !actions.isServerCollapsed(server.key);
+            const collapseKey = viewKey(server.key);
+            const open = searching || !actions.isServerCollapsed(collapseKey);
             const sum = summary();
             rows.push({
                 key: `srv\n${server.key}`,
@@ -470,6 +499,8 @@ function createSidebar(ctx, deps) {
                 kind: "server",
                 server,
                 open,
+                archiveView,
+                collapseKey,
                 count: sum.count,
                 working: !open && sum.working,
                 asking: !open && sum.asking,
@@ -481,7 +512,7 @@ function createSidebar(ctx, deps) {
                 rows.push({ key: `n\n${server.key}`, height: NOTE, kind: "note", text: "Not connected. Its sessions show once the app connects to it." });
                 return;
             }
-            if (server.data.settings.missing() && !searching)
+            if (!archiveView && server.data.settings.missing() && !searching)
                 rows.push({
                     key: `p\n${server.key}`,
                     height: NOTE,
@@ -489,13 +520,16 @@ function createSidebar(ctx, deps) {
                     text: "The plugin isn’t installed on this server, so its groups have no default folder or context.",
                 });
             for (const node of tree.roots) pushGroup(rows, node, 0);
-            if (!searching || tree.ungrouped.length > 0) pushUngrouped(rows);
+            if (tree.ungrouped.length > 0 || (!archiveView && !searching)) pushUngrouped(rows);
         }
 
-        return { server, empty, here, pushBody, pushSection };
+        return { server, empty, here, ready: index.status() === "ready", archivedCount, pushBody, pushSection };
     }
 
-    /** @type {{ version: string, rows: Row[] }} */
+    /**
+     * The list's rows, and in the Archive view how many sessions are archived, for its heading.
+     * @type {{ version: string, rows: Row[], archived?: number }}
+     */
     let built = { version: "", rows: [] };
 
     /** The list's rows, built again only when the data, the prefs, the search or the clock changed. */
@@ -503,18 +537,22 @@ function createSidebar(ctx, deps) {
         const version = `${changed.Version()}`;
         if (built.version === version) return built.rows;
         const needle = query.trim().toLowerCase();
-        const views = actions.list().map((server) => serverView(server, needle));
+        const archiveView = actions.showArchived();
+        const views = actions.list().map((server) => serverView(server, needle, archiveView));
         /** @type {Row[]} */
         const list = [];
         if (views.length === 0) list.push({ key: "loading", height: ROW, kind: "loading" });
         else if (views.length === 1) views[0].pushBody(list);
         else views.forEach((view, at) => view.pushSection(list, at === 0 || list.length === 0));
-        if (needle && views.every((view) => view.empty))
+        if (needle && views.length > 0 && views.every((view) => view.empty))
             list.push({ key: "nothing", height: ROW, kind: "message", text: `Nothing matches “${query.trim()}”.` });
+        else if (archiveView && !needle && views.length > 0 && views.every((view) => view.empty && view.ready))
+            list.push({ key: "none", height: ROW, kind: "message", text: "No archived sessions or groups." });
         list.forEach((row, at) => {
             row.top = at > 0 ? GAP : 0;
         });
-        built = { version, rows: list };
+        const archived = archiveView ? views.reduce((sum, view) => sum + view.archivedCount, 0) : undefined;
+        built = { version, rows: list, archived };
         return list;
     }
 
@@ -544,9 +582,14 @@ function createSidebar(ctx, deps) {
     }
 
     /** The end of a group's row: its count, or a question mark or spinner in its place; on hover the count and the menu. */
-    function groupEnd(/** @type {Row} */ row, /** @type {boolean} */ hot, /** @type {() => void} */ menu, /** @type {string} */ label) {
+    function groupEnd(
+        /** @type {Row} */ row,
+        /** @type {boolean} */ hot,
+        /** @type {(() => void) | undefined} */ menu,
+        /** @type {string} */ label,
+    ) {
         const count = row.count > 0 ? countBadge(row.count, row.unread) : null;
-        if (hot) return [count, menuButton(row.key, label, menu)];
+        if (hot) return compact([count, menu ? menuButton(row.key, label, menu) : null]);
         if (row.asking) return [ui.box(SLOT, [statusMark({ asking: true, working: false })])];
         if (row.working) return [ui.box(SLOT, [statusMark({ asking: false, working: true })])];
         return [count];
@@ -606,7 +649,7 @@ function createSidebar(ctx, deps) {
         const working = server.working(id) && !asking;
         const unread = server.unread(entry);
         const subagents = server.data.subagents;
-        const dim = entry.archived && !selected ? 0.5 : 1;
+        const dim = entry.archived && !selected && !row.archiveView ? 0.5 : 1;
         const lines = sessionMenu(server, entry);
         const label = "Session actions";
         const color = selected || unread || asking ? "text-chrome" : recency(entry.updated, now).color;
@@ -725,10 +768,10 @@ function createSidebar(ctx, deps) {
         const node = row.node;
         const path = node.path;
         const archived = server.isGroupArchived(path);
-        const dim = archived ? 0.5 : 1;
-        const lines = groupMenu(server, path, archived);
+        const dim = archived && !row.archiveView ? 0.5 : 1;
+        const lines = groupMenu(server, path, archived, row.archiveView === true);
         const label = "Group actions";
-        const menu = () => void openMenu(row.key, label, lines, menuAt(row.key));
+        const menu = lines.length > 0 ? () => void openMenu(row.key, label, lines, menuAt(row.key)) : undefined;
         const busy = row.working && !row.asking;
         const name = busy
             ? shimmer(node.name, Object.assign({}, NAME, { opacity: dim }), "text-chrome", still)
@@ -738,12 +781,19 @@ function createSidebar(ctx, deps) {
             ui.dropZone({ key: `${row.key}\ndrop`, group: `sg\n${server.key}`, grow: 1, minW: 0, onDrop: dropInto(server, path) }, [
                 frame(
                     row,
-                    {
-                        label: node.name,
-                        help: groupHint(server, path),
-                        onPress: () => server.toggleCollapsed(path),
-                        onContextMenu: (/** @type {UiEvent} */ event) => void openMenu(row.key, label, lines, pointAt(event)),
-                    },
+                    Object.assign(
+                        {
+                            label: node.name,
+                            help: groupHint(server, path),
+                            onPress: () => server.toggleCollapsed(row.collapseKey),
+                        },
+                        menu
+                            ? {
+                                  onContextMenu: (/** @type {UiEvent} */ event) =>
+                                      void openMenu(row.key, label, lines, pointAt(event)),
+                              }
+                            : {},
+                    ),
                     compact([
                         ui.box(SLOT, { opacity: dim }, [toggle(row.open, hot)]),
                         name,
@@ -761,20 +811,27 @@ function createSidebar(ctx, deps) {
         const server = row.server;
         const label = "Ungrouped actions";
         /** @type {MenuLine[]} */
-        const lines = [{ title: "New session", icon: "new-session", run: () => void server.newSession(undefined) }];
-        const menu = () => void openMenu(row.key, label, lines, menuAt(row.key));
+        const lines = row.archiveView ? [] : [{ title: "New session", icon: "new-session", run: () => void server.newSession(undefined) }];
+        const menu = lines.length > 0 ? () => void openMenu(row.key, label, lines, menuAt(row.key)) : undefined;
         const home = server.home();
         return indent(
             row,
             ui.dropZone({ key: `${row.key}\ndrop`, group: `sg\n${server.key}`, grow: 1, minW: 0, onDrop: dropInto(server, undefined) }, [
                 frame(
                     row,
-                    {
-                        label: "Ungrouped",
-                        help: `Sessions in no group. Drop a session here to take it out of its group.\nNew sessions start in ${groups.shortFolder(home || "~", home)}.`,
-                        onPress: () => server.toggleCollapsed(UNGROUPED),
-                        onContextMenu: (/** @type {UiEvent} */ event) => void openMenu(row.key, label, lines, pointAt(event)),
-                    },
+                    Object.assign(
+                        {
+                            label: "Ungrouped",
+                            help: `Sessions in no group. Drop a session here to take it out of its group.\nNew sessions start in ${groups.shortFolder(home || "~", home)}.`,
+                            onPress: () => server.toggleCollapsed(row.collapseKey),
+                        },
+                        menu
+                            ? {
+                                  onContextMenu: (/** @type {UiEvent} */ event) =>
+                                      void openMenu(row.key, label, lines, pointAt(event)),
+                              }
+                            : {},
+                    ),
                     compact([
                         ui.box(SLOT, [toggle(row.open, hot)]),
                         row.working && !row.asking
@@ -794,11 +851,13 @@ function createSidebar(ctx, deps) {
         const server = row.server;
         const label = "Server actions";
         /** @type {MenuLine[]} */
-        const lines = [
-            { title: "New session", icon: "new-session", run: () => void server.newSession(undefined) },
-            { title: "New group…", icon: "folder-add-left", run: () => void server.newGroup() },
-        ];
-        const menu = () => void openMenu(row.key, label, lines, menuAt(row.key));
+        const lines = row.archiveView
+            ? []
+            : [
+                  { title: "New session", icon: "new-session", run: () => void server.newSession(undefined) },
+                  { title: "New group…", icon: "folder-add-left", run: () => void server.newGroup() },
+              ];
+        const menu = lines.length > 0 ? () => void openMenu(row.key, label, lines, menuAt(row.key)) : undefined;
         const connected = server.data.connected();
         const hint = [server.name()];
         if (!connected) hint.push("Not connected");
@@ -809,12 +868,19 @@ function createSidebar(ctx, deps) {
             row,
             frame(
                 row,
-                {
-                    label: server.name(),
-                    help: hint.join("\n"),
-                    onPress: () => actions.toggleServerCollapsed(server.key),
-                    onContextMenu: (/** @type {UiEvent} */ event) => void openMenu(row.key, label, lines, pointAt(event)),
-                },
+                Object.assign(
+                    {
+                        label: server.name(),
+                        help: hint.join("\n"),
+                        onPress: () => actions.toggleServerCollapsed(row.collapseKey),
+                    },
+                    menu
+                        ? {
+                              onContextMenu: (/** @type {UiEvent} */ event) =>
+                                  void openMenu(row.key, label, lines, pointAt(event)),
+                          }
+                        : {},
+                ),
                 compact([
                     ui.box(SLOT, [toggle(row.open, hot, "server")]),
                     row.working && !row.asking
@@ -856,6 +922,45 @@ function createSidebar(ctx, deps) {
     /** @param {Row} row */
     function separatorRow(row) {
         return ui.col(slot(row), { justify: "center", px: 4 }, [ui.divider()]);
+    }
+
+    /**
+     * The Archive view's heading over the list: what the list shows, how many sessions are archived, and the way back.
+     * It sits outside the list, so it stays in sight however far the archive scrolls.
+     * @param {number} total
+     */
+    function archiveHeading(total) {
+        return ui.row({ key: "sg-archive-head", w: "full", h: ROW, pl: 4, gap: 6, align: "center" }, compact([
+            ui.icon("archive", { size: 16, color: "icon-weak" }),
+            ui.text("Archived", Object.assign({}, NAME, { color: /** @type {Color} */ ("text-chrome") })),
+            total > 0 ? countBadge(total, false) : null,
+            ui.spacer(),
+            ui.frame(
+                {
+                    key: "sg-archive-back",
+                    direction: "row",
+                    h: 24,
+                    pl: 4,
+                    pr: 8,
+                    gap: 2,
+                    align: "center",
+                    radius: 6,
+                    hover: "surface-hover",
+                    press: "surface-press",
+                    hoverTransition: "instant",
+                    shrink: false,
+                    role: "button",
+                    focusable: true,
+                    label: "Back to sessions",
+                    help: "Back to active sessions",
+                    onPress: () => actions.toggleArchived(),
+                },
+                [
+                    ui.icon("chevron-left", { size: 12, color: "icon-weak" }),
+                    ui.text("Back to sessions", { size: 13, weight: "regular", lineHeight: 18, noWrap: true, color: "text-chrome" }),
+                ],
+            ),
+        ]));
     }
 
     /** @param {Row} row */
@@ -914,8 +1019,18 @@ function createSidebar(ctx, deps) {
         return lines;
     }
 
-    /** @param {ServerActions} server @param {string} path @param {boolean} archived @returns {MenuLine[]} */
-    function groupMenu(server, path, archived) {
+    /** @param {ServerActions} server @param {string} path @param {boolean} archived @param {boolean} [inArchive] @returns {MenuLine[]} */
+    function groupMenu(server, path, archived, inArchive) {
+        // In the Archive view only archived groups have a menu: restore or delete them. An active group there just
+        // holds archived sessions in its tree.
+        if (inArchive)
+            return archived
+                ? [
+                      { title: "Restore group", icon: "outline-undo", run: () => void server.restoreGroup(path) },
+                      "separator",
+                      { title: "Delete group…", icon: "trash", danger: true, run: () => void server.deleteGroup(path) },
+                  ]
+                : [];
         return [
             { title: "New session", icon: "new-session", run: () => void server.newSession(path) },
             "separator",
@@ -947,12 +1062,13 @@ function createSidebar(ctx, deps) {
     function toolbar() {
         const target = actions.target();
         const archived = actions.showArchived();
+        const searchHint = archived ? "Search archived sessions and groups" : "Search sessions and groups";
         return ui.row({ key: "sg-toolbar", w: "full", gap: 2, align: "center" }, [
             ui.field({
                 key: SEARCH_KEY,
                 editor: search,
-                label: "Search sessions and groups",
-                placeholder: "Search sessions and groups",
+                label: searchHint,
+                placeholder: searchHint,
                 icon: "magnifying-glass",
                 size: "small",
                 clearable: query.length > 0,
@@ -966,7 +1082,8 @@ function createSidebar(ctx, deps) {
                 key: "sg-new-group",
                 icon: "folder-add-left",
                 label: "New group",
-                help: actions.multiple() && target ? `New group on ${target.name()}` : "New group",
+                help: archived ? "Go back to your sessions to make a group" : actions.multiple() && target ? `New group on ${target.name()}` : "New group",
+                disabled: archived,
                 onPress: () => {
                     if (target) void target.newGroup();
                 },
@@ -974,8 +1091,8 @@ function createSidebar(ctx, deps) {
             tool({
                 key: "sg-archived",
                 icon: "archive",
-                label: "Show archived sessions and groups",
-                help: archived ? "Hide archived sessions and groups" : "Show archived sessions and groups",
+                label: archived ? "Back to active sessions" : "Show archived sessions and groups",
+                help: archived ? "Back to active sessions" : "Show archived sessions and groups",
                 pressed: archived,
                 onPress: () => actions.toggleArchived(),
             }),
@@ -1061,7 +1178,11 @@ function createSidebar(ctx, deps) {
     function section(view) {
         still = !!view.reducedMotion;
         const list = rows();
-        let total = 0;
+        const archived = built.archived;
+        const space = 6;
+        // The Archive view's heading takes its room from the list's, so the line under the list stays put.
+        const heading = archived === undefined ? 0 : ROW + space;
+        let total = heading;
         for (const row of list) total += row.height + (row.top || 0);
         const loading = list.some((row) => row.kind === "loading" || row.kind === "error");
         const line = place(total, loading, world.prefs.get().height);
@@ -1069,6 +1190,11 @@ function createSidebar(ctx, deps) {
         // The list scrolls when the index changes, so it's passed once and cleared, for the next session to scroll too.
         /** @type {number | undefined} */
         let scrollTo;
+        // Switching between the active list and the Archive view starts the other at its top, rather than where the
+        // list was scrolled to, or with the row that was at the top kept there.
+        const archiveView = archived !== undefined;
+        if (shownArchive !== undefined && shownArchive !== archiveView && list.length > 0) scrollTo = 0;
+        shownArchive = archiveView;
         if (reveal) {
             const at = list.findIndex((row) => row.key === reveal);
             if (at >= 0) {
@@ -1077,11 +1203,12 @@ function createSidebar(ctx, deps) {
             }
         }
         const versions = list.map((row) => (row.key === hovered || row.key === menuFor ? "hot" : ""));
-        return ui.col({ key: "sg-body", w: "full", gap: 6 }, [
+        return ui.col({ key: "sg-body", w: "full", gap: space }, compact([
+            archived !== undefined ? archiveHeading(archived) : null,
             ui.virtualList({
                 key: "sg-list",
                 w: "full",
-                h: height,
+                h: Math.max(ROW, height - heading),
                 count: list.length,
                 estimatedRowHeight: ROW + GAP,
                 version: `${changed.Version()}:${view.dark}:${still}`,
@@ -1093,7 +1220,7 @@ function createSidebar(ctx, deps) {
                 label: "Session groups",
             }),
             grip(),
-        ]);
+        ]));
     }
 
     return {

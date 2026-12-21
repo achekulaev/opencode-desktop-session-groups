@@ -37,16 +37,18 @@ projects, and keep finished work out of that list without losing it.
 - **Context for each group.** Write what every session in a group should know, and the model gets it with every
   message in the group's sessions.
 - **Archive without losing track.** **File away in group…** moves a session to a group and archives it in one step.
-  It leaves OpenCode's session list but stays in its group here. When a project is done, archive its whole group, and
-  the group leaves the section with its sessions.
-- **Search everything.** Search every session, archived ones included, by title, project folder or group name.
-  Subagents whose titles match show under their session too.
+  It leaves OpenCode's session list and your active groups, and waits in the **Archive view**, in the same group tree
+  with its subgroups. Press the archive button to open it, and **Back to sessions** to return. When a project is done,
+  archive its whole group, and the group leaves the active list with its sessions.
+- **Search everything.** Search every session, archived ones included, by title, project folder or group name. In the
+  Archive view, the search looks through archived sessions and groups alone. Subagents whose titles match show under
+  their session too.
 - **The agent can organize too.** The plugin gives the agent tools to list groups, move sessions and start new
   sessions in a group. They work from the terminal as well.
 - **Every server you connect.** When the app is connected to more than one server, such as a machine over SSH, each
   gets its own part of the list with its own groups. With just one, the list shows no server names.
-- **It remembers.** Collapsed groups, the archived toggle, your unread marks and the height you drag the list to are
-  kept across app restarts. Which sessions show their subagents is forgotten when the app restarts.
+- **It remembers.** Collapsed groups, whether the Archive view is open, your unread marks and the height you drag the
+  list to are kept across app restarts. Which sessions show their subagents is forgotten when the app restarts.
 
 ## Requirements
 
@@ -118,16 +120,19 @@ the section still lists that server's sessions in their groups, but it can't cre
   your home folder.
 - **Group a session:** drag it onto a group, pick **Move to group…** in its `⋯` menu, click the group button in the
   session's header, or type `/group Work/Client` in the prompt. Drag it onto Ungrouped to take it out of its group.
-- **Archive:** **Archive** in a session's `⋯` menu takes it out of OpenCode's session list and keeps it in its group.
-  The archive button at the top of the section shows or hides archived sessions and groups. An archived session's menu
-  also has **Delete…**, which deletes it with its messages and subagent sessions for good, after you confirm.
+- **Archive:** **Archive** in a session's `⋯` menu takes it out of OpenCode's session list and your active groups, and
+  keeps it in the Archive view, in its group. The archive button at the top of the section opens the Archive view:
+  archived sessions and groups in their groups and subgroups, with only the groups that hold something archived, and
+  its own collapsed groups. **Back to sessions**, or the archive button again, returns to the active list. An archived
+  session's menu also has **Delete…**, which deletes it with its messages and subagent sessions for good, after you
+  confirm.
 - **Delete a new session:** a session you haven't sent anything in yet has **Delete** in its `⋯` menu instead of
   **Archive**. It deletes the session right away, with no confirmation, because there's nothing in it to lose.
 - **Archive a group:** **Archive group** in a group's `⋯` menu archives the group, its subgroups and every session in
   them, and closes those sessions' tabs. It asks first when the group holds sessions that aren't archived yet, and it
-  refuses while a session inside is running or waiting for your answer. The archive button shows archived groups
-  dimmed. **Restore group** in an archived group's menu brings the group back to the list. Its sessions are still
-  there, archived, so restore each one you want back from its own menu. Restoring a session in an archived group,
+  refuses while a session inside is running or waiting for your answer. The Archive view lists archived groups in their
+  parent groups. **Restore group** in an archived group's menu there brings it back to the active list. Its sessions
+  are still archived, so restore each one you want back from its own menu. Restoring a session in an archived group,
   moving a session into one, or starting a new session there brings the group back too. A subgroup restored on its
   own brings back the groups above it, but not their other subgroups.
 - **Rename:** **Rename…** in a session's `⋯` menu.
@@ -152,6 +157,9 @@ the section still lists that server's sessions in their groups, but it can't cre
 | Session | A question mark while it or one of its subagents waits for your answer to a question, else a spinner while one of them runs, else a dot when it's unread (red when its last run failed). On hover, a chevron in its place if it started subagents. Its title, dark and bold while unread or waiting for your answer, and dark while open and for 15 minutes after it last did something. When it last did something: `now`, `5m`, `3h`, `2d`, then a date. |
 | Subagent | One step in from the session that started it. A question mark while it or one of its own subagents waits for your answer, else a spinner while one of them runs, else a faint dot, and a chevron on hover if it started subagents. Its title and when it last did something. |
 | Group | An open or closed folder, which turns into a chevron on hover. Its name, and how many sessions it and its subgroups hold. |
+
+A group's count counts the sessions it holds in the view you're in: active ones in the main list, archived ones in the
+Archive view.
 
 A group's count changes in three cases:
 
@@ -213,7 +221,7 @@ session's folder as the resource. OpenCode allows it by default. To be asked fir
 - **Groups, their default folders, their context and which ones are archived** are saved by the plugin's server
   part, so the section and the agent tools share them, and the server adds the context to each model request. Each
   server keeps its own groups.
-- **Collapsed groups, the archived toggle, unread marks and the list's height** are saved in OpenCode Desktop. The agent tools don't
+- **Collapsed groups, whether the Archive view is open, unread marks and the list's height** are saved in OpenCode Desktop. The agent tools don't
   see them. Which sessions show their subagents is kept in memory only.
 - **Archiving** uses OpenCode's own archive, the same as **Cmd+Shift+S**.
 

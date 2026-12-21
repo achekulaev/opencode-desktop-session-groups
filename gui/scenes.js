@@ -77,7 +77,7 @@ const { withAncestors } = require("./groups");
  * @property {boolean} [ungroupedCollapsed] Collapses the Ungrouped section of every server.
  * @property {string[]} [collapsedServers] Server sections shown collapsed, by server name.
  * @property {string[]} [expanded] Sessions and subagents whose subagents show.
- * @property {boolean} [showArchived]
+ * @property {boolean} [showArchived] The Archive view is open.
  * @property {string} [query] Typed into the search field.
  */
 
@@ -252,11 +252,9 @@ const scenes = [
     {
         id: "archive",
         title: "Archive",
-        description: "Archived sessions and an archived group, shown where they belong",
+        description: "The Archive view: archived sessions and an archived group in their group tree, with the way back",
         world,
         current: "Weekly dependency updates",
-        collapsed: ["Open source", "Research"],
-        ungroupedCollapsed: true,
         showArchived: true,
     },
     {
