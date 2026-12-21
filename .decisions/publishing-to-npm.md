@@ -16,6 +16,10 @@ The user publishes with a security key in the browser, never with a one-time pas
   for a one-time password. Run it as `sleep 900 | script -q <log> npm publish --auth-type=web` in the background,
   read the `https://www.npmjs.com/auth/cli/...` link from its output, `open` it and ask the user to approve with
   their key. The `sleep` holds its input open, for the same reason as the login's.
+- **Don't wait for the pipeline:** a `sleep … |` pipeline lasts until the `sleep` ends, long after npm is done, so a
+  command that waits for it hangs until the shell tool's timeout kills it (2026-12-21, both the login and the
+  publish). Wait for npm's own last line in the log instead, `Logged in on` or `+ <name>@<version>` (or an
+  `npm error`), then `pkill -f "sleep 600"` or `"sleep 900"`.
 - **Open the link at once:** npm gives up on the approval soon after it shows the link, and says so with a misleading
   404 on `/-/v1/done`. Waiting for the background command to report back is too slow. Run one background command
   that starts the publish, waits for the link to show up in the log, `open`s it and then waits for npm, as on
