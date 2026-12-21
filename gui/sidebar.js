@@ -581,18 +581,17 @@ function createSidebar(ctx, deps) {
         ]);
     }
 
-    /** The end of a group's row: its count, or a question mark or spinner in its place; on hover the count and the menu. */
+    /** The end of a group's row: its count, or a question mark or spinner in its place; on hover its menu instead, as a session's. */
     function groupEnd(
         /** @type {Row} */ row,
         /** @type {boolean} */ hot,
         /** @type {(() => void) | undefined} */ menu,
         /** @type {string} */ label,
     ) {
-        const count = row.count > 0 ? countBadge(row.count, row.unread) : null;
-        if (hot) return compact([count, menu ? menuButton(row.key, label, menu) : null]);
+        if (hot && menu) return [menuButton(row.key, label, menu)];
         if (row.asking) return [ui.box(SLOT, [statusMark({ asking: true, working: false })])];
         if (row.working) return [ui.box(SLOT, [statusMark({ asking: false, working: true })])];
-        return [count];
+        return [row.count > 0 ? countBadge(row.count, row.unread) : null];
     }
 
     /** @param {string} key @param {string} label @param {() => void} open */

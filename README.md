@@ -156,7 +156,7 @@ the section still lists that server's sessions in their groups, but it can't cre
 | --- | --- |
 | Session | A question mark while it or one of its subagents waits for your answer to a question, else a spinner while one of them runs, else a dot when it's unread (red when its last run failed). On hover, a chevron in its place if it started subagents. Its title, dark and bold while unread or waiting for your answer, and dark while open and for 15 minutes after it last did something. When it last did something: `now`, `5m`, `3h`, `2d`, then a date. |
 | Subagent | One step in from the session that started it. A question mark while it or one of its own subagents waits for your answer, else a spinner while one of them runs, else a faint dot, and a chevron on hover if it started subagents. Its title and when it last did something. |
-| Group | An open or closed folder, which turns into a chevron on hover. Its name, and how many sessions it and its subgroups hold. |
+| Group | An open or closed folder, which turns into a chevron on hover. Its name, and how many sessions it and its subgroups hold. On hover, its `⋯` menu button takes the count's place, as a session's takes the place of its time. |
 
 A group's count counts the sessions it holds in the view you're in: active ones in the main list, archived ones in the
 Archive view.
@@ -164,8 +164,7 @@ Archive view.
 A group's count changes in three cases:
 
 - **Something is running while it's collapsed:** a spinner takes the count's place while any session inside the
-  group runs, subgroups included. Open the group, and its sessions show their own spinners. Hover the group to see
-  its count.
+  group runs, subgroups included. Open the group, and its sessions show their own spinners, and the group its count.
 - **Something waits for your answer:** a question mark takes the count's place, in the same way and before the
   spinner.
 - **Something is unread while it's collapsed:** the count turns the unread colour. Open the group, and its sessions

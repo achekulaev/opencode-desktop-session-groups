@@ -12,7 +12,7 @@ one way and not another. Read this index when a session starts, then only the de
 | [Menu icons don't draw](menu-icons-dont-draw.md) | Changing a menu, or a menu shows no icons |
 | [A field needs its own memo](editor-fields-need-their-own-memo.md) | Adding or changing a `ui.field`, or a `view.Memo` around one |
 | [The running sweep](running-sweep.md) | Changing how running rows look, or using `ui.shimmer` or a `slide` loop |
-| [A group's spinner shows only while it's collapsed](group-status-only-collapsed.md) | Changing when a group, Ungrouped or server row shows a spinner, question mark or sweep |
+| [A group's spinner shows only while it's collapsed](group-status-only-collapsed.md) | Changing when a group, Ungrouped or server row shows a spinner, question mark, sweep, count or menu button |
 | [Title colours](title-colours.md) | Changing a session's or subagent's title or time colour, or a title's weight |
 | [Archive is its own view](archive-view.md) | Working on archived sessions or groups, the archive button, or archive search |
 | [RoutedChanged's session has no serverId](routed-changed-has-no-server.md) | Using `Sessions.RoutedChanged`, the open session isn't highlighted, or Desktop has a new version |

@@ -109,6 +109,31 @@ test("a hovered row shows its menu button, and the menu runs what's picked", asy
     assert.equal(title.props.weight, "semibold");
 });
 
+test("a hovered group shows its menu button in place of its count, as a session does in place of its time", async () => {
+    const host = load({ demo: "overview" });
+    await flush();
+    /** The row that starts with `title`, hovered or not. @param {string} title @param {boolean} hot */
+    const rowOf = (title, hot) => {
+        let { rows } = host.section();
+        const at = lines(rows).findIndex((line) => line.startsWith(title));
+        find(rows[at], (item) => item.type === "frame").props.onHover({ entered: hot });
+        rows = host.section().rows;
+        return rows[at];
+    };
+    const idle = rowOf("Checkout", false);
+    assert.ok(texts(idle).some((text) => /^\d+$/.test(text)), "the count shows");
+    assert.ok(!find(idle, (item) => item.type === "iconButton"));
+    const hot = rowOf("Checkout", true);
+    assert.equal(find(hot, (item) => item.type === "iconButton").props.icon, "outline-dots");
+    assert.deepEqual(texts(hot), ["Checkout"], "the count gives way to the menu button");
+    // In the Archive view an active group that only holds archived sessions has no menu, so it keeps its count.
+    rowOf("Checkout", false);
+    archiveButton(host).props.onPress();
+    const container = rowOf("Acme Store", true);
+    assert.ok(!find(container, (item) => item.type === "iconButton"));
+    assert.ok(texts(container).some((text) => /^\d+$/.test(text)));
+});
+
 test("unread and waiting titles are bold, others aren't", async () => {
     const host = load({ demo: "overview" });
     await flush();
