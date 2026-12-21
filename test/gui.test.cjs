@@ -437,24 +437,37 @@ test("the archive button switches to its own view, and the Archive view folds gr
     assert.equal(find(host.section().root, (item) => item.type === "field").props.placeholder, "Search sessions and groups");
 });
 
-test("switching to the Archive view and back starts each at its top, and the line under the list stays put", async () => {
+test("switching to the Archive view and back swaps in the other view's own list, fading it in, and the line stays put", async () => {
     const host = load({ demo: "overview" });
     await flush();
     dragLine(host, 200);
-    const before = host.section().list.props;
-    assert.equal(before.h, 200);
-    assert.equal(before.scrollToIndex, undefined);
+    const before = host.section();
+    assert.equal(before.list.props.h, 200);
+    assert.equal(before.list.props.key, "sg-list");
     archiveButton(host).props.onPress();
     const { root, list } = host.section();
-    const heading = find(root, (item) => item.props && item.props.key === "sg-archive-head");
-    assert.equal(list.props.scrollToIndex, 0);
+    const box = find(root, (item) => item.props && item.props.key === "sg-archive-view");
+    assert.equal(box.props.enter, "fade");
+    assert.equal(box.props.exit, "none");
+    assert.equal(list.props.key, "sg-archive-list");
+    const heading = find(box, (item) => item.props && item.props.key === "sg-archive-head");
     // The heading and the space under it come out of the list's height.
     assert.equal(heading.props.h + 6 + list.props.h, 200);
     archiveButton(host).props.onPress();
     const back = host.section();
-    assert.equal(back.list.props.scrollToIndex, 0);
+    assert.equal(back.list.props.key, "sg-list");
+    assert.equal(find(back.root, (item) => item.props && item.props.key === "sg-active-view").props.enter, "fade");
     assert.equal(back.list.props.h, 200);
     assert.ok(!find(back.root, (item) => item.props && item.props.key === "sg-archive-head"));
+});
+
+test("the list doesn't fade in when it's first drawn, nor with reduced motion", async () => {
+    const host = load({ demo: "overview" });
+    await flush();
+    assert.equal(find(host.section().root, (item) => item.props && item.props.key === "sg-active-view").props.enter, "none");
+    host.view.reducedMotion = true;
+    archiveButton(host).props.onPress();
+    assert.equal(find(host.section().root, (item) => item.props && item.props.key === "sg-archive-view").props.enter, "none");
 });
 
 test("the Archive view searches the archive, while the active search still finds archived sessions", async () => {

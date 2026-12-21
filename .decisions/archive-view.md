@@ -12,9 +12,14 @@ rather than a flat list:
 - The heading (`archiveHeading` in `gui/sidebar.js`) sits over the virtual list, not as its first row. As a row, the
   list opened with the heading just out of sight above its top (2026-12-21, the user saw it), likely because the
   virtual list keeps the row at its top in place as rows change. Outside the list it stays in sight however far the
-  archive scrolls. It takes its height and the body's
-  gap from the list's, so the line under the list doesn't move when the view switches. Each switch also passes
-  `scrollToIndex: 0`, so the other view starts at its top.
+  archive scrolls. It takes its height and the body's gap from the list's, so the line under the list doesn't move
+  when the view switches.
+- Each view is its own `ui.virtualList` (`sg-list`, `sg-archive-list`) in its own keyed box (`sg-active-view`,
+  `sg-archive-view`), so switching swaps one for the other and the new one opens at its top. With one list, the
+  same group rows in both views changed in place while the rest animated out and in; the user asked for a calmer
+  swap (2026-12-21). The new box fades in (`enter: "fade"`), and the old one leaves at once (`exit: "none"`), so the
+  two never take room in the column together while one fades out. There's no fade on the first draw, or with
+  reduced motion. The user wanted this in its own commit, to roll back if it doesn't feel right.
 - **Back to sessions** is a `ui.frame` with the app's `chevron-left` icon and regular-weight text, not a `ui.button`:
   the user wanted it non-bold with a shallow `<` before it, and `ui.button` has no weight of its own.
 - The Archive view builds the same group/subgroup tree from archived sessions and archived groups, adding the active

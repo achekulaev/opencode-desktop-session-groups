@@ -187,8 +187,8 @@ function createSidebar(ctx, deps) {
 
     /** The current session's row, to scroll into view once it shows. @type {string | undefined} */
     let reveal;
-    /** Whether the list showed the Archive view when it was last drawn. Undefined until then. @type {boolean | undefined} */
-    let shownArchive;
+    /** The list has been drawn once: a view that shows after that fades in. */
+    let drawn = false;
 
     /** Reduced motion is on: running texts don't sweep. */
     let still = false;
@@ -1190,11 +1190,6 @@ function createSidebar(ctx, deps) {
         // The list scrolls when the index changes, so it's passed once and cleared, for the next session to scroll too.
         /** @type {number | undefined} */
         let scrollTo;
-        // Switching between the active list and the Archive view starts the other at its top, rather than where the
-        // list was scrolled to, or with the row that was at the top kept there.
-        const archiveView = archived !== undefined;
-        if (shownArchive !== undefined && shownArchive !== archiveView && list.length > 0) scrollTo = 0;
-        shownArchive = archiveView;
         if (reveal) {
             const at = list.findIndex((row) => row.key === reveal);
             if (at >= 0) {
@@ -1203,24 +1198,35 @@ function createSidebar(ctx, deps) {
             }
         }
         const versions = list.map((row) => (row.key === hovered || row.key === menuFor ? "hot" : ""));
-        return ui.col({ key: "sg-body", w: "full", gap: space }, compact([
-            archived !== undefined ? archiveHeading(archived) : null,
-            ui.virtualList({
-                key: "sg-list",
-                w: "full",
-                h: Math.max(ROW, height - heading),
-                count: list.length,
-                estimatedRowHeight: ROW + GAP,
-                version: `${changed.Version()}:${view.dark}:${still}`,
-                rowVersions: versions,
-                rowKey: (at) => list[at].key,
-                renderRow: (at) => renderRow(list[at]),
-                scrollToIndex: scrollTo,
-                role: "list",
-                label: "Session groups",
-            }),
+        // Each view is its own list in its own box. Switching swaps one for the other, fading the new one in at its
+        // top, instead of one list animating rows out and in and changing its groups in place. The first draw doesn't
+        // fade.
+        const archiveView = archived !== undefined;
+        const enter = drawn && !still ? "fade" : "none";
+        drawn = true;
+        return ui.col({ key: "sg-body", w: "full", gap: space }, [
+            ui.col(
+                { key: archiveView ? "sg-archive-view" : "sg-active-view", w: "full", gap: space, enter, exit: "none" },
+                compact([
+                    archived !== undefined ? archiveHeading(archived) : null,
+                    ui.virtualList({
+                        key: archiveView ? "sg-archive-list" : "sg-list",
+                        w: "full",
+                        h: Math.max(ROW, height - heading),
+                        count: list.length,
+                        estimatedRowHeight: ROW + GAP,
+                        version: `${changed.Version()}:${view.dark}:${still}`,
+                        rowVersions: versions,
+                        rowKey: (at) => list[at].key,
+                        renderRow: (at) => renderRow(list[at]),
+                        scrollToIndex: scrollTo,
+                        role: "list",
+                        label: archiveView ? "Archived sessions and groups" : "Session groups",
+                    }),
+                ]),
+            ),
             grip(),
-        ]));
+        ]);
     }
 
     return {
