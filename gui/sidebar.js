@@ -27,6 +27,8 @@ const WEEK = 7 * DAY;
 /** How long typing pauses before the search asks the servers for matching subagents, in seconds. */
 const SEARCH_DELAY = 0.25;
 const SEARCH_KEY = "sg-search";
+/** The toolbar's ⋮ button, which its menu opens beside. */
+const MORE_KEY = "sg-more";
 /** Keys the Archive view folds its groups and servers with start with this, apart from the active list's. */
 const ARCHIVE_KEY = "\u0000archive";
 
@@ -138,7 +140,7 @@ function shimmer(content, props, color, still) {
  * @typedef {import("./actions").ServerActions} ServerActions
  * @typedef {import("./groups").SessionEntry} SessionEntry
  * @typedef {import("./groups").GroupNode} GroupNode
- * @typedef {{ title: string, icon?: IconName, danger?: boolean, run: () => void }} MenuItem
+ * @typedef {{ title: string, icon?: IconName, danger?: boolean, enabled?: boolean, run: () => void }} MenuItem
  * @typedef {MenuItem | "separator"} MenuLine
  */
 
@@ -267,7 +269,10 @@ function createSidebar(ctx, deps) {
             if (line === "separator") return void items.push({ kind: "separator" });
             const id = String(at);
             runs.set(id, line.run);
-            items.push({ id, title: line.title, icon: line.icon, danger: line.danger });
+            /** @type {MenuEntry} */
+            const item = { id, title: line.title, icon: line.icon, danger: line.danger };
+            if (line.enabled === false) item.enabled = false;
+            items.push(item);
         });
         menuFor = key;
         hover.Fire();
@@ -1096,14 +1101,19 @@ function createSidebar(ctx, deps) {
                 onPress: () => actions.toggleArchived(),
             }),
             tool({
-                key: "sg-refresh",
-                icon: "refresh",
-                label: "Refresh",
-                help: "Refresh",
-                disabled: actions.refreshing(),
-                onPress: () => actions.refresh(),
+                key: MORE_KEY,
+                icon: "dots-vertical",
+                label: "More",
+                help: "More",
+                menuTrigger: true,
+                onPress: () => void openMenu(MORE_KEY, "More", moreMenu(), { anchorKey: MORE_KEY }),
             }),
         ]);
+    }
+
+    /** The toolbar's ⋮ menu. @returns {MenuLine[]} */
+    function moreMenu() {
+        return [{ title: "Refresh", icon: "refresh", enabled: !actions.refreshing(), run: () => actions.refresh() }];
     }
 
     /**

@@ -563,3 +563,32 @@ test("archived sessions leave the active counts, and an empty Archive view says 
     archiveButton(empty).props.onPress();
     assert.ok(lines(empty.section().rows).some((line) => line.includes("No archived sessions or groups.")));
 });
+
+test("the toolbar's ⋮ button opens a menu with Refresh, in place of the Refresh button", async () => {
+    /** @type {any} */
+    let opened;
+    const host = load({
+        demo: "overview",
+        services: {
+            Menu: {
+                OpenAsync: async (/** @type {any} */ spec) => {
+                    opened = spec;
+                    return null;
+                },
+            },
+        },
+    });
+    await flush();
+    const { root } = host.section();
+    assert.ok(!find(root, (item) => item.props && item.props.key === "sg-refresh"), "no Refresh button");
+    const button = find(root, (item) => item.type === "iconButton" && item.props.key === "sg-more");
+    assert.equal(button.props.icon, "dots-vertical");
+    assert.equal(button.props.menuTrigger, true);
+    await button.props.onPress();
+    await flush();
+    assert.equal(opened.anchorKey, "sg-more");
+    assert.deepEqual(
+        opened.items.map((/** @type {any} */ item) => item.title),
+        ["Refresh"],
+    );
+});
