@@ -8,6 +8,14 @@ not how the app draws them. Check anything the user will see in the app itself.
 - **Reloading:** after a change to a file in `gui/`, the app usually asks the user to enable the plugin again. Ask
   them with the question tool and wait. The app sometimes reloads the plugin on its own as files change, so a
   half-done edit can show up in the app: don't leave one in place while you think.
+- **One step at a time** (2026-12-22, the user's instruction): make all of a step's changes to `gui/` at once, then
+  ask the user to enable the plugin and check it, and wait for their answer before the next step, even a small one
+  such as a demo scene. Commit each step once they've seen it work. Tests and docs live outside `gui/` and don't
+  reload the plugin. On 2026-12-22, after many `gui/` edits in a row and an icon file added and removed, enabling the
+  plugin showed the toolbar with an empty list a few times, until the user opened Settings › Extensions › Plugins. The
+  cause wasn't found; it didn't happen again once each step was a single edit and a check.
+- **Testing old code:** to see a new test fail on the previous commit without touching `gui/`, run it in a copy:
+  `git archive HEAD | tar -x -C <dir>`, copy the new test in, link `node_modules`, and run `node --test` there.
 - **Screenshots:** capture only the OpenCode window, never the whole screen: the user's other apps, such as chats,
   show there (the user's choice, 2026-12-18). `screencapture -x -o -l <id> win.png` takes the window without its shadow, at 2× scale. The Swift tool
   `winid` in the session's temp folder prints the window's id and its bounds in points. If it's gone, write it again:

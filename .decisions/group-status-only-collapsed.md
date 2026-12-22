@@ -18,3 +18,5 @@ session rows under it show their own spinners: a second spinner on the group add
   the count's place, as a session shows its menu in place of its time. It used to keep the count next to the button.
   A row with no menu, such as an active group that only holds archived sessions in the Archive view, keeps showing
   its count or spinner. See `groupEnd` in `gui/sidebar.js`.
+- **The Unread group** (2026-12-22, the user's choice) always shows its count, collapsed too, and never a spinner,
+  question mark or sweep. See [The Unread group](unread-group.md).

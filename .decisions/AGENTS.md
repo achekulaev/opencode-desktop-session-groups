@@ -15,6 +15,7 @@ one way and not another. Read this index when a session starts, then only the de
 | [A group's spinner shows only while it's collapsed](group-status-only-collapsed.md) | Changing when a group, Ungrouped or server row shows a spinner, question mark, sweep, count or menu button |
 | [Title colours](title-colours.md) | Changing a session's or subagent's title or time colour, or a title's weight |
 | [Archive is its own view](archive-view.md) | Working on archived sessions or groups, the archive button, or archive search |
+| [The Unread group and the ⋮ menu](unread-group.md) | Working on the Unread group, Show Unread, or the toolbar's ⋮ menu |
 | [RoutedChanged's session has no serverId](routed-changed-has-no-server.md) | Using `Sessions.RoutedChanged`, the open session isn't highlighted, or Desktop has a new version |
 | [Row spacing lives in the rows](row-spacing-in-rows.md) | Changing the space between rows, or the list's height |
 | [Rows push the line no further than 600 points](line-push-limit.md) | Changing how far rows push the line under the list, or the list doesn't scroll |
