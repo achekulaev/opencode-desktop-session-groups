@@ -181,6 +181,20 @@ export default Plugin.define({
       }
     })
 
+    // A message sent in an archived session brings it back from the archive, and its group with it. OpenCode's server
+    // leaves it archived. The prompt doesn't wait for this.
+    const restoreOnPrompt = async (id: string) => {
+      const info = await ctx.session.get({ sessionID: id })
+      if (info.time.archived === undefined) return
+      await ctx.session.update({ sessionID: id, archived: false })
+      await bringBack(readGroup(info.metadata))
+    }
+    await ctx.session.hook("prompt", (request) => {
+      void restoreOnPrompt(request.sessionID).catch((error: unknown) =>
+        console.error("session-groups: could not restore the session from the archive", error),
+      )
+    })
+
     await ctx.tool.transform((editor) => {
       editor.namespace({
         name: "session_groups",

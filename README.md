@@ -126,7 +126,7 @@ the section still lists that server's sessions in their groups, but it can't cre
   archived sessions and groups in their groups and subgroups, with only the groups that hold something archived, and
   its own collapsed groups. **Back to sessions**, or the archive button again, returns to the active list. An archived
   session's menu also has **Delete…**, which deletes it with its messages and subagent sessions for good, after you
-  confirm.
+  confirm. Sending a message in an archived session brings it back from the archive.
 - **Delete a new session:** a session you haven't sent anything in yet has **Delete** in its `⋯` menu instead of
   **Archive**. It deletes the session right away, with no confirmation, because there's nothing in it to lose.
 - **Archive a group:** **Archive group** in a group's `⋯` menu archives the group, its subgroups and every session in
@@ -134,7 +134,7 @@ the section still lists that server's sessions in their groups, but it can't cre
   refuses while a session inside is running or waiting for your answer. The Archive view lists archived groups in their
   parent groups. **Restore group** in an archived group's menu there brings it back to the active list. Its sessions
   are still archived, so restore each one you want back from its own menu. Restoring a session in an archived group,
-  moving a session into one, or starting a new session there brings the group back too. A subgroup restored on its
+  sending a message in one, moving a session into one, or starting a new session there brings the group back too. A subgroup restored on its
   own brings back the groups above it, but not their other subgroups.
 - **Rename:** **Rename…** in a session's `⋯` menu.
 - **Unread:** **Mark as unread** in a session's menu adds the unread dot, and opening the session clears it. These

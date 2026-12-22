@@ -32,3 +32,9 @@ rather than a flat list:
   archived sessions too, as before. Active group counts no longer include archived sessions.
 - In the Archive view only archived groups have a menu (restore or delete); active parent groups are just containers
   there. New group in the toolbar is disabled while the Archive view is open.
+- A new message brings an archived session back, with its archived group (2026-12-21, the user's choice). OpenCode
+  2.6.6's server doesn't do it: `Session.prompt` never unarchives. The server half does it in a `prompt` hook in
+  `src/index.ts`, which runs for every prompt: from the composer, from `ctx.session.prompt`, from agent tools and
+  from automations. Subagent notices and other synthetic messages don't run it. The hook doesn't wait for the
+  restore, so the prompt isn't held up. The section learns of it from `session.unarchived`. If OpenCode starts
+  unarchiving on its own, the hook finds the session already restored and does nothing.
