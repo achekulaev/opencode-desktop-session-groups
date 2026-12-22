@@ -1154,7 +1154,7 @@ function createSidebar(ctx, deps) {
 
     /**
      * Places the line under the list for rows that are `total` tall. Rows that grow first take the empty space above
-     * the line, then push the line down, at most to the maximum height. Rows that shrink bring a pushed line back up,
+     * the line, then push the line down, at most to `HEIGHT.grow`. Rows that shrink bring a pushed line back up,
      * never above where the user left it, and then leave empty space above it. Rows that load don't move it.
      * @param {number} total
      * @param {boolean} loading
@@ -1168,7 +1168,7 @@ function createSidebar(ctx, deps) {
         else if (loading || last.loading) return lineAt;
         // A list that already scrolled stays as tall as the user left it.
         else if (total > last.total) {
-            if (last.total <= lineAt) lineAt = Math.max(lineAt, Math.min(total, HEIGHT.max));
+            if (last.total <= lineAt) lineAt = Math.max(lineAt, Math.min(total, HEIGHT.grow));
         } else if (total < last.total) lineAt = Math.max(rest, Math.min(lineAt, total));
         return lineAt;
     }

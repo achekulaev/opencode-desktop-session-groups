@@ -106,8 +106,9 @@ the section still lists that server's sessions in their groups, but it can't cre
 
 - **Find the section:** it's in the left sidebar. Drag the line under its list to set how tall it is. The line stays
   there: collapsing a group leaves empty space above it, and expanding one takes up that space first, then pushes the
-  line down. Collapse the group again, and the line comes back up to where you left it. Dragged shorter than its
-  rows, the list scrolls. **Search session groups** in the command palette puts the keyboard in its search field.
+  line down, as far as 600 points, so it stays in the window. Collapse the group again, and the line comes back up to
+  where you left it. Longer than that, or dragged shorter than its rows, the list scrolls. **Search session groups**
+  in the command palette puts the keyboard in its search field.
 - **Create a group:** use the group button at the top of the section. Type `Work/Client` to make a subgroup. You can
   give the group a default folder. A group without one uses its parent group's, and then your home folder.
 - **Give a group context:** write it in the **Context** field of the New group or Edit group dialog. The model gets it

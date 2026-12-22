@@ -403,6 +403,22 @@ test("the line under the list stays where it was dragged, and only rows that out
     assert.equal(host.section().list.props.h, 200);
 });
 
+test("rows push the line under the list down no further than HEIGHT.grow, so the list scrolls instead", async () => {
+    const { HEIGHT } = require("../gui/prefs.js");
+    const host = load({ demo: "subagents" });
+    await flush();
+    const fits = rowsHeight(host.section().rows);
+    assert.ok(fits < HEIGHT.grow);
+    dragLine(host, fits);
+    pressRow(host, "Open source");
+    pressRow(host, "Research");
+    assert.ok(rowsHeight(host.section().rows) > HEIGHT.grow);
+    assert.equal(host.section().list.props.h, HEIGHT.grow);
+    // Dragged lower by the user, the line goes as far as it's dragged.
+    dragLine(host, HEIGHT.grow + 50);
+    assert.equal(host.section().list.props.h, HEIGHT.grow + 50);
+});
+
 /** The toolbar's archive button. @param {any} host */
 const archiveButton = (host) => find(host.section().root, (item) => item.type === "iconButton" && item.props.key === "sg-archived");
 

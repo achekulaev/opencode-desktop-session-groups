@@ -3,8 +3,12 @@
 
 const { UNGROUPED } = require("./groups");
 
-/** The section's height when the user hasn't dragged it yet, and the least and most it takes. */
-const HEIGHT = Object.freeze({ initial: 360, min: 120, max: 1200 });
+/**
+ * The section's height when the user hasn't dragged it yet, the least and most it takes, and the most rows push it
+ * down to. The app doesn't say how tall the sidebar is: rows that push the line under the list below the window leave
+ * the list as tall as its rows, with nothing to scroll and its last rows out of sight.
+ */
+const HEIGHT = Object.freeze({ initial: 360, min: 120, max: 1200, grow: 600 });
 
 /**
  * @typedef {object} ServerPrefsValue

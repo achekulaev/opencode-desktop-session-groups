@@ -17,6 +17,7 @@ one way and not another. Read this index when a session starts, then only the de
 | [Archive is its own view](archive-view.md) | Working on archived sessions or groups, the archive button, or archive search |
 | [RoutedChanged's session has no serverId](routed-changed-has-no-server.md) | Using `Sessions.RoutedChanged`, the open session isn't highlighted, or Desktop has a new version |
 | [Row spacing lives in the rows](row-spacing-in-rows.md) | Changing the space between rows, or the list's height |
+| [Rows push the line no further than 600 points](line-push-limit.md) | Changing how far rows push the line under the list, or the list doesn't scroll |
 | [Publishing to npm](publishing-to-npm.md) | Bumping the version, tagging or publishing |
 | [The README's screenshot](readme-screenshot.md) | Taking or replacing a screenshot of the section |
 
