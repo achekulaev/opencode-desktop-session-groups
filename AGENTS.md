@@ -8,6 +8,10 @@ find them out again.
 - **When a session starts:** read [.decisions/AGENTS.md](.decisions/AGENTS.md), the index. It says when to read
   each decision.
 - **Before working on something:** read the decisions the index lists for it, and follow them.
+- **When the user asks for something a decision rules out:** don't just do it. Tell them which decision says
+  otherwise, with a link to it and what it says, and ask whether they're sure they want to change it. Only once they
+  confirm, make the change and update the decision to match, in the same commit (the user's instruction,
+  2026-12-22).
 - **When you find something tricky, or the user decides how something must be done:** write a decision for it, as
   the index describes, in the same commit as the change. Tricky means a future session would otherwise get it wrong
   or find it out again: the app behaving unlike its docs or saying nothing, a workaround that looks odd without its
