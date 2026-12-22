@@ -240,7 +240,7 @@ function createServer(env, key) {
         notify();
     };
 
-    /** Each session's known subagents, in the order they started. */
+    /** Each session's known subagents, newest first by their last activity, as root sessions are. */
     function byParent() {
         if (byParentCache.version === subVersion) return byParentCache.map;
         /** @type {Map<string, SubagentEntry[]>} */
@@ -250,7 +250,7 @@ function createServer(env, key) {
             if (list) list.push(entry);
             else map.set(entry.parentID, [entry]);
         }
-        for (const list of map.values()) list.sort((a, b) => a.created - b.created || a.id.localeCompare(b.id));
+        for (const list of map.values()) list.sort(groups.newestFirst);
         byParentCache = { version: subVersion, map };
         return map;
     }
@@ -401,7 +401,7 @@ function createServer(env, key) {
         /** @param {string} id */
         get: (id) => subById.get(id),
         entries: () => Array.from(subById.values()),
-        /** The session's known subagents, oldest first. @param {string} id */
+        /** The session's known subagents, newest first. @param {string} id */
         childrenOf: (id) => byParent().get(id) || [],
         /** The session started at least one subagent; undefined until that's known. @param {string} id */
         has: (id) => hasSubagents.get(id),

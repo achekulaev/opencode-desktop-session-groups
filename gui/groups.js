@@ -50,6 +50,12 @@ const isUnread = (entry) => entry.idle !== undefined && (entry.viewed === undefi
  */
 const activityTime = (time) => Math.max(time.busy || 0, time.idle || 0) || time.created;
 
+/**
+ * Subagents' order: the last to do something first, then the last to start.
+ * @param {{ id: string, created: number, updated: number }} a @param {{ id: string, created: number, updated: number }} b
+ */
+const newestFirst = (a, b) => b.updated - a.updated || b.created - a.created || a.id.localeCompare(b.id);
+
 /** @param {string} a @param {string} b */
 const compareNames = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 
@@ -281,6 +287,7 @@ module.exports = {
     MAX_CONTEXT_LENGTH,
     isUnread,
     activityTime,
+    newestFirst,
     compareNames,
     normalizePath,
     parentOf,

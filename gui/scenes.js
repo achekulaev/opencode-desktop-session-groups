@@ -34,7 +34,7 @@ const { withAncestors } = require("./groups");
  * @property {Ago} ago
  * @property {boolean} [running]
  * @property {boolean} [asking] Waiting for your answer to a question, which marks every session above it too.
- * @property {DemoSubagent[]} [subagents] Listed oldest first.
+ * @property {DemoSubagent[]} [subagents] In the order they started. The sidebar lists them newest first, by `ago`.
  */
 
 /**
@@ -45,7 +45,7 @@ const { withAncestors } = require("./groups");
  * @property {DemoState} [state]
  * @property {boolean} [archived]
  * @property {string} [directory] The folder it runs in, which search shows. Defaults to where new sessions in its group start.
- * @property {DemoSubagent[]} [subagents] Listed oldest first.
+ * @property {DemoSubagent[]} [subagents] In the order they started. The sidebar lists them newest first, by `ago`.
  */
 
 /**

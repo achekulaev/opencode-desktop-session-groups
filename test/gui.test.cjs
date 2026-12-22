@@ -179,7 +179,11 @@ function liveServer(extra = {}) {
         OnEvent: (/** @type {string} */ prefix) => (events[prefix] = events[prefix] || signal()),
         RequestAsync: async (/** @type {string} */ method, /** @type {string} */ path, /** @type {any} */ body) => {
             requests.push({ method, path, body });
-            if (path.startsWith("/api/session?parentID=null")) return ok({ data: Object.values(sessions), cursor: {} });
+            const parent = /^\/api\/session\?parentID=([^&]+)/.exec(path);
+            if (parent) {
+                const id = decodeURIComponent(parent[1]);
+                return ok({ data: Object.values(sessions).filter((item) => (item.parentID || "null") === id), cursor: {} });
+            }
             if (path.startsWith("/api/session?")) return ok({ data: [], cursor: {} });
             if (path === "/api/session/active") return ok({ data: {} });
             const id = /^\/api\/session\/([^/?]+)/.exec(path);
@@ -238,6 +242,33 @@ test("the live sidebar loads sessions and groups, follows events and moves dropp
     assert.deepEqual(patch && patch.body, { metadata: { "session-groups": { group: "Empty" } } });
     shown = lines(host.section().rows);
     assert.ok(shown[1].startsWith("Explore"));
+});
+
+test("a session's subagents are listed newest first, by when they last did something", async () => {
+    const now = Date.now();
+    /** @param {string} id @param {string} title @param {number} created @param {number} idle */
+    const subagent = (id, title, created, idle) => ({
+        id,
+        parentID: "ses_2",
+        title,
+        time: { created: now - created, busy: now - created, idle: now - idle },
+        location: { directory: "/Users/me" },
+    });
+    const server = liveServer({
+        sub_1: subagent("sub_1", "Read the docs", 4900, 4800),
+        // Started second, but continued last.
+        sub_2: subagent("sub_2", "Check the fix", 4800, 1000),
+        sub_3: subagent("sub_3", "Run the tests", 4700, 4600),
+    });
+    const host = load({ services: server.services });
+    await flush();
+    const at = lines(host.section().rows).findIndex((line) => line.startsWith("Explore"));
+    find(host.section().rows[at], (item) => item.type === "frame").props.onHover({ entered: true });
+    await flush();
+    find(host.section().rows[at], (item) => item.props && item.props.label === "Show subagents").props.onPress();
+    await flush();
+    const shown = lines(host.section().rows).map((line) => line.split(" ").slice(0, 3).join(" "));
+    assert.deepEqual(shown.slice(at + 1, at + 4), ["Check the fix", "Run the tests", "Read the docs"]);
 });
 
 test("the session header shows the session's group", async () => {

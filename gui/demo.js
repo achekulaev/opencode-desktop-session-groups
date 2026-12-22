@@ -120,7 +120,7 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
     const childrenOf = (parent) =>
         Array.from(children.values())
             .filter((entry) => entry.parentID === parent)
-            .sort((a, b) => a.created - b.created);
+            .sort(groups.newestFirst);
 
     /** @param {(list: GroupDefinition[]) => GroupDefinition[]} change */
     function setGroups(change) {

@@ -14,6 +14,7 @@ one way and not another. Read this index when a session starts, then only the de
 | [The running sweep](running-sweep.md) | Changing how running rows look, or using `ui.shimmer` or a `slide` loop |
 | [A group's spinner shows only while it's collapsed](group-status-only-collapsed.md) | Changing when a group, Ungrouped or server row shows a spinner, question mark, sweep, count or menu button |
 | [Title colours](title-colours.md) | Changing a session's or subagent's title or time colour, or a title's weight |
+| [Subagents are listed newest first](subagent-order.md) | Changing the order of a session's subagents |
 | [Archive is its own view](archive-view.md) | Working on archived sessions or groups, the archive button, or archive search |
 | [The Unread group and the ⋮ menu](unread-group.md) | Working on the Unread group, Show Unread, or the toolbar's ⋮ menu |
 | [RoutedChanged's session has no serverId](routed-changed-has-no-server.md) | Using `Sessions.RoutedChanged`, the open session isn't highlighted, or Desktop has a new version |

@@ -154,7 +154,8 @@ the section still lists that server's sessions in their groups, but it can't cre
   subgroup, archive it or delete it. Deleting a group moves its sessions to the parent group, or to Ungrouped. It never deletes sessions.
 - **Right-click** a session or a group to open its `⋯` menu.
 - **Subagents:** hover a session, and its status dot turns into a chevron if it started any subagents. The first hover asks the server, so the chevron can take a moment to appear. Click the chevron to show
-  or hide them; clicking the rest of the row still opens the session. Subagents are listed under it, oldest first, and
+  or hide them; clicking the rest of the row still opens the session. Subagents are listed under it, newest first by
+  when they last did something, and
   one that started subagents of its own expands the same way. Click a subagent to open its conversation. They have no
   menu, can't be dragged, are never unread, and don't count in group counts.
 - **The session you're reading** is highlighted, and the list scrolls to it when you switch sessions. When it's a
