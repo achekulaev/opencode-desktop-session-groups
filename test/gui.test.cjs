@@ -649,7 +649,7 @@ test("the Unread group sits on top with what runs, is unread or waits, which sta
     assert.ok(find(hot, (item) => item.type === "dragItem"));
 });
 
-test("the Unread group always shows its count, with no sweep, spinner or menu in its place", async () => {
+test("the Unread group shows its count with no sweep, spinner or question mark in its place, and its menu on hover", async () => {
     const host = load({ demo: "unread" });
     await flush();
     /** The Unread group's own row, hovered or not. @param {boolean} hovered */
@@ -663,18 +663,68 @@ test("the Unread group always shows its count, with no sweep, spinner or menu in
     for (const collapsed of [false, true]) {
         for (const hovered of [false, true]) {
             const row = head(hovered);
-            assert.equal(badge(row).content, "7");
             assert.ok(!find(row, (item) => item.type === "loader" || (item.props && item.props.loop)), "nothing spins or sweeps");
-            assert.ok(!find(row, (item) => item.type === "iconButton"), "no menu button");
+            assert.ok(!find(row, (item) => item.props && item.props.label === "Waiting for your answer"), "no question mark");
+            // On hover, its menu button takes the count's place, as on other groups.
+            if (hovered) {
+                assert.equal(find(row, (item) => item.type === "iconButton").props.icon, "outline-dots");
+                assert.ok(!badge(row), "the count gives way to the menu button");
+            } else {
+                assert.equal(badge(row).content, "7");
+                assert.ok(!find(row, (item) => item.type === "iconButton"));
+            }
             const icon = hovered ? (collapsed ? "chevron-right" : "chevron-down") : "notifications";
             assert.equal(find(row, (item) => item.type === "icon").content, icon);
         }
         if (!collapsed) pressRow(host, "Unread");
     }
     // Collapsed, it hides its sessions, and its count turns the unread colour.
+    head(false);
     const rows = unreadRows(host.section().rows);
     assert.equal(rows.length, 1);
     assert.equal(find(rows[0], (item) => item.props && item.props.radius === 9).props.fill, "accent");
+});
+
+test("the Unread group's menu, from its ⋯ button or a right-click, hides it as the ⋮ menu does", async () => {
+    /** @type {any[]} */
+    const opened = [];
+    const host = load({
+        demo: "unread",
+        services: {
+            Menu: {
+                OpenAsync: async (/** @type {any} */ spec) => {
+                    opened.push(spec);
+                    return spec.items.find((/** @type {any} */ item) => item.title === "Hide Unread").id;
+                },
+            },
+        },
+    });
+    await flush();
+    const frame = find(unreadRows(host.section().rows)[0], (item) => item.type === "frame");
+    frame.props.onHover({ entered: true });
+    const button = find(unreadRows(host.section().rows)[0], (item) => item.type === "iconButton");
+    await button.props.onPress();
+    await flush();
+    assert.equal(opened[0].anchorKey, button.props.key);
+    assert.deepEqual(
+        opened[0].items.map((/** @type {any} */ item) => [item.title, item.icon]),
+        [["Hide Unread", "notifications"]],
+    );
+    assert.equal(unreadRows(host.section().rows).length, 0, "it hides");
+    // Shown again from the ⋮ menu, a right-click on it opens the same menu where the pointer is.
+    host.ctx.GetService("Menu").OpenAsync = async (/** @type {any} */ spec) => {
+        opened.push(spec);
+        const item = spec.items.find((/** @type {any} */ entry) => entry.title === "Show Unread" || entry.title === "Hide Unread");
+        return item.id;
+    };
+    await find(host.section().root, (item) => item.type === "iconButton" && item.props.key === "sg-more").props.onPress();
+    await flush();
+    assert.equal(unreadRows(host.section().rows).length > 0, true, "shown again");
+    await find(unreadRows(host.section().rows)[0], (item) => item.type === "frame").props.onContextMenu({ x: 40, y: 120 });
+    await flush();
+    const menu = opened[opened.length - 1];
+    assert.deepEqual([menu.x, menu.y, menu.items[0].title], [40, 120, "Hide Unread"]);
+    assert.equal(unreadRows(host.section().rows).length, 0, "it hides again");
 });
 
 test("the Unread group hides while it holds nothing, while searching and in the Archive view", async () => {

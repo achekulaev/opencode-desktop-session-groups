@@ -14,10 +14,12 @@ With Show Unread on (the `showUnread` pref, off by default), each server's tree 
   searching and in the Archive view.
 - **Order:** waiting for an answer, then running, then unread, each newest first. The user asked for this; it isn't
   the groups' order, which puts unread with waiting. See `unreadRank` in `serverView` in `gui/sidebar.js`.
-- **Its row:** the `notifications` icon, a chevron on hover, and its count, always. No sweep, spinner or question
-  mark takes the count's place, since something in it nearly always runs, and it has no menu. Collapsed, the count
-  turns the unread colour while it hides something unread, as a group's does. It folds with `UNREAD` in the
-  `collapsed` prefs. See `unreadRow`.
+- **Its row:** the `notifications` icon, a chevron on hover, and its count. No sweep, spinner or question mark takes
+  the count's place, since something in it nearly always runs. Collapsed, the count turns the unread colour while it
+  hides something unread, as a group's does. It folds with `UNREAD` in the `collapsed` prefs. See `unreadRow`.
+- **Its menu** (2026-12-22, the user changed this): it had none at first. Now a right-click, or the ⋯ button that
+  takes the count's place on hover, as on other groups, opens a menu with **Hide Unread**, the same item as in the ⋮
+  menu (`unreadToggle`).
 - **Its sessions:** the usual session row, with its menu, but no subagents and no chevron for them, and no drop zone,
   as they're not in a group there. They can be dragged onto a group. Their row keys start with `r\n`, apart from the
   same sessions' rows in their groups.

@@ -934,13 +934,16 @@ function createSidebar(ctx, deps) {
     }
 
     /**
-     * The Unread group's row: its count, always. Something in it nearly always runs, so a sweep or spinner in the
-     * count's place would say nothing. It has no menu.
+     * The Unread group's row: its count, which no sweep, spinner or question mark takes the place of, as something in
+     * it nearly always runs. On hover its ⋯ menu button takes the count's place, as on other groups.
      * @param {Row} row @param {boolean} hot
      */
     function unreadRow(row, hot) {
         /** @type {ServerActions} */
         const server = row.server;
+        const label = "Unread actions";
+        const lines = [unreadToggle()];
+        const menu = () => void openMenu(row.key, label, lines, menuAt(row.key));
         return indent(
             row,
             frame(
@@ -949,13 +952,14 @@ function createSidebar(ctx, deps) {
                     label: "Unread",
                     help: "Sessions that are running, unread or waiting for your answer. They're in their own groups too.",
                     onPress: () => server.toggleCollapsed(row.collapseKey),
+                    onContextMenu: (/** @type {UiEvent} */ event) => void openMenu(row.key, label, lines, pointAt(event)),
                 },
-                [
+                compact([
                     ui.box(SLOT, [toggle(row.open, hot, UNREAD_ICON)]),
                     ui.text("Unread", NAME, { color: "text-chrome" }),
                     ui.spacer(),
-                    countBadge(row.count, row.unread),
-                ],
+                    ...groupEnd(row, hot, menu, label),
+                ]),
             ),
         );
     }
@@ -1224,10 +1228,15 @@ function createSidebar(ctx, deps) {
         ]);
     }
 
+    /** Shows or hides the Unread group, in the ⋮ menu and the Unread group's own. @returns {MenuItem} */
+    function unreadToggle() {
+        return { title: actions.showUnread() ? "Hide Unread" : "Show Unread", icon: UNREAD_ICON, run: () => actions.toggleUnread() };
+    }
+
     /** The toolbar's ⋮ menu. @returns {MenuLine[]} */
     function moreMenu() {
         return [
-            { title: actions.showUnread() ? "Hide Unread" : "Show Unread", icon: UNREAD_ICON, run: () => actions.toggleUnread() },
+            unreadToggle(),
             "separator",
             { title: "Refresh", icon: "refresh", enabled: !actions.refreshing(), run: () => actions.refresh() },
         ];

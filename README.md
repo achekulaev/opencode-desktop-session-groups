@@ -145,7 +145,7 @@ the section still lists that server's sessions in their groups, but it can't cre
   marks belong to the plugin: OpenCode's session list, tabs and its own **Mark as unread** don't share them. **Mark as
   read** clears both kinds.
 - **The Unread group:** **Show Unread** in the ⋮ menu at the top of the section puts an Unread group above each
-  server's groups, and **Hide Unread** takes it away. It lists sessions waiting for your answer first, then running
+  server's groups, and **Hide Unread**, there or in the Unread group's own `⋯` menu, takes it away. It lists sessions waiting for your answer first, then running
   ones, then unread ones, each newest first, and hides while there are none. A session you open from it stays there,
   where it was, until you open another one, so its row doesn't move from under the pointer. Its sessions show without
   their subagents, and you can drag them onto a group. It doesn't show while you search, or in the Archive view.
@@ -168,7 +168,7 @@ the section still lists that server's sessions in their groups, but it can't cre
 | Session | A question mark while it or one of its subagents waits for your answer to a question, else a spinner while one of them runs, else a dot when it's unread (red when its last run failed). On hover, a chevron in its place if it started subagents. Its title, dark and bold while unread or waiting for your answer, and dark while open and for 15 minutes after it last did something. When it last did something: `now`, `5m`, `3h`, `2d`, then a date. |
 | Subagent | One step in from the session that started it. A question mark while it or one of its own subagents waits for your answer, else a spinner while one of them runs, else a faint dot, and a chevron on hover if it started subagents. Its title and when it last did something. |
 | Group | An open or closed folder, which turns into a chevron on hover. Its name, and how many sessions it and its subgroups hold. On hover, its `⋯` menu button takes the count's place, as a session's takes the place of its time. |
-| Unread | Its icon, which turns into a chevron on hover, and how many sessions it holds. The count always shows: no spinner or question mark takes its place, and it has no menu. |
+| Unread | Its icon, which turns into a chevron on hover, and how many sessions it holds. No spinner or question mark takes the count's place. On hover, its `⋯` menu button does, with **Hide Unread**. |
 
 A group's count counts the sessions it holds in the view you're in: active ones in the main list, archived ones in the
 Archive view.
