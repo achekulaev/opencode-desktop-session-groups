@@ -20,3 +20,6 @@ session rows under it show their own spinners: a second spinner on the group add
   its count or spinner. See `groupEnd` in `gui/sidebar.js`.
 - **The Unread group** (2026-12-22, the user's choice) always shows its count, collapsed too, and never a spinner,
   question mark or sweep. See [The Unread group](unread-group.md).
+- **The question mark's size** (2026-12-22, the user's choice): in a count's place it's 18 points, the count's
+  height, in an 18-point box (`COUNT_SLOT`). At 14, as by a session's title, its circle drew clearly smaller than the
+  count beside other groups.

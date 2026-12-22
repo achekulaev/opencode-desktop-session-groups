@@ -58,6 +58,8 @@ const PROJECT = Object.freeze({ size: 11, weight: "regular", lineHeight: 16, noW
 const NOTE_TEXT = Object.freeze({ size: 12, lineHeight: 16, color: "text-faint", wrap: true, maxLines: 2 });
 const MESSAGE_TEXT = Object.freeze({ size: 12, lineHeight: 16, color: "text-muted", wrap: true, maxLines: 3 });
 const COUNT = Object.freeze({ minW: 18, h: 18, px: 5, radius: 9, center: true, shrink: false });
+/** A question mark or spinner in a count's place, in a box as tall as the count. */
+const COUNT_SLOT = Object.freeze({ w: COUNT.h, h: COUNT.h, center: true, shrink: false });
 const COUNT_TEXT = Object.freeze({ size: 11, lineHeight: 18, tabular: true, noWrap: true });
 const DOT = Object.freeze({ w: 7, h: 7, radius: 3.5 });
 const IDLE = Object.freeze({ w: 6, h: 6, radius: 3, fill: "text-faint", opacity: 0.35 });
@@ -631,9 +633,12 @@ function createSidebar(ctx, deps) {
     /** @param {boolean} open */
     const chevron = (open) => ui.icon(open ? "chevron-down" : "chevron-right", { size: 12, color: "icon-weak" });
 
+    /** The question mark of a session waiting for your answer. @param {number} size */
+    const askingMark = (size) => ui.icon("help", { size, color: "status-warning", label: "Waiting for your answer" });
+
     /** Under the folder: a question mark while waiting for an answer, a spinner while working, else a dot. */
     function statusMark(/** @type {{ asking: boolean, working: boolean, unread?: boolean, failed?: boolean }} */ state) {
-        if (state.asking) return ui.icon("help", { size: 14, color: "status-warning", label: "Waiting for your answer" });
+        if (state.asking) return askingMark(14);
         if (state.working) return ui.loader({ size: 14, label: "Working" });
         if (state.unread)
             return ui.box(DOT, {
@@ -659,7 +664,8 @@ function createSidebar(ctx, deps) {
         /** @type {string} */ label,
     ) {
         if (hot && menu) return [menuButton(row.key, label, menu)];
-        if (row.asking) return [ui.box(SLOT, [statusMark({ asking: true, working: false })])];
+        // At the count's height: at a title's size, the icon's circle draws smaller than the count's.
+        if (row.asking) return [ui.box(COUNT_SLOT, [askingMark(COUNT.h)])];
         if (row.working) return [ui.box(SLOT, [statusMark({ asking: false, working: true })])];
         return [row.count > 0 ? countBadge(row.count, row.unread) : null];
     }

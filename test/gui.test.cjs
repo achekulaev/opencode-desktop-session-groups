@@ -724,3 +724,14 @@ test("a session read from the Unread group stays there, in its place, until anot
     assert.deepEqual(order(), before.filter((name) => name !== "Add Apple Pay to checkout"));
     assert.equal(texts(unreadRows(host.section().rows)[0])[1], "6");
 });
+
+test("a group's question mark is as big as its count, and a session's as big as its dot's place", async () => {
+    const host = load({ demo: "questions" });
+    await flush();
+    const { rows } = host.section();
+    /** @param {string} title */
+    const mark = (title) => find(rows[lines(rows).findIndex((line) => line.startsWith(title))], (item) => item.type === "icon" && item.content === "help");
+    // Acme Store is collapsed, holding a session that waits for your answer.
+    assert.equal(mark("Acme Store").props.size, 18);
+    assert.equal(mark("Release quickparse 1.0").props.size, 14);
+});
