@@ -624,6 +624,12 @@ function createActions(world, services) {
                 draft.showArchived = !draft.showArchived;
             });
         },
+        showUnread: () => prefs.get().showUnread,
+        toggleUnread() {
+            prefs.update((draft) => {
+                draft.showUnread = !draft.showUnread;
+            });
+        },
     };
 }
 

@@ -1111,9 +1111,16 @@ function createSidebar(ctx, deps) {
         ]);
     }
 
+    /** The Unread group's icon, also on its menu item. */
+    const UNREAD_ICON = "notifications";
+
     /** The toolbar's ⋮ menu. @returns {MenuLine[]} */
     function moreMenu() {
-        return [{ title: "Refresh", icon: "refresh", enabled: !actions.refreshing(), run: () => actions.refresh() }];
+        return [
+            { title: actions.showUnread() ? "Hide Unread" : "Show Unread", icon: UNREAD_ICON, run: () => actions.toggleUnread() },
+            "separator",
+            { title: "Refresh", icon: "refresh", enabled: !actions.refreshing(), run: () => actions.refresh() },
+        ];
     }
 
     /**

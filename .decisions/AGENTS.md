@@ -9,7 +9,7 @@ one way and not another. Read this index when a session starts, then only the de
 | [Desktop 2.6.1 rewrite](desktop-2-6-1-rewrite.md) | Working anywhere in `gui/`, or wondering why there's no Electron or `.tsx` code |
 | [Checking a change in the app](checking-changes-in-the-app.md) | Any change to what the section shows, before telling the user it works |
 | [Plugin icons in list rows](plugin-icons-in-list-rows.md) | Using an icon from `gui/icons/`, or an icon draws as a plain closed folder |
-| [Menu icons don't draw](menu-icons-dont-draw.md) | Changing a menu, or a menu shows no icons |
+| [Menu icons draw from Desktop 2.6.6](menu-icons.md) | Changing a menu, or a menu shows no icons or a tick |
 | [A field needs its own memo](editor-fields-need-their-own-memo.md) | Adding or changing a `ui.field`, or a `view.Memo` around one |
 | [The running sweep](running-sweep.md) | Changing how running rows look, or using `ui.shimmer` or a `slide` loop |
 | [A group's spinner shows only while it's collapsed](group-status-only-collapsed.md) | Changing when a group, Ungrouped or server row shows a spinner, question mark, sweep, count or menu button |

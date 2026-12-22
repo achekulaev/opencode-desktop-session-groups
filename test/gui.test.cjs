@@ -564,16 +564,19 @@ test("archived sessions leave the active counts, and an empty Archive view says 
     assert.ok(lines(empty.section().rows).some((line) => line.includes("No archived sessions or groups.")));
 });
 
-test("the toolbar's ⋮ button opens a menu with Refresh, in place of the Refresh button", async () => {
+test("the toolbar's ⋮ button opens a menu with Refresh, in place of the Refresh button, and Show Unread turns to Hide Unread", async () => {
     /** @type {any} */
     let opened;
+    /** @type {string | undefined} */
+    let pick;
     const host = load({
         demo: "overview",
         services: {
             Menu: {
                 OpenAsync: async (/** @type {any} */ spec) => {
                     opened = spec;
-                    return null;
+                    const item = spec.items.find((/** @type {any} */ entry) => entry.title === pick);
+                    return item ? item.id : null;
                 },
             },
         },
@@ -581,14 +584,29 @@ test("the toolbar's ⋮ button opens a menu with Refresh, in place of the Refres
     await flush();
     const { root } = host.section();
     assert.ok(!find(root, (item) => item.props && item.props.key === "sg-refresh"), "no Refresh button");
-    const button = find(root, (item) => item.type === "iconButton" && item.props.key === "sg-more");
-    assert.equal(button.props.icon, "dots-vertical");
-    assert.equal(button.props.menuTrigger, true);
-    await button.props.onPress();
-    await flush();
+    const button = () => find(host.section().root, (item) => item.type === "iconButton" && item.props.key === "sg-more");
+    assert.equal(button().props.icon, "dots-vertical");
+    assert.equal(button().props.menuTrigger, true);
+    /** Opens the menu, picking `title`, and gives the menu's items. @param {string} [title] */
+    const open = async (title) => {
+        pick = title;
+        await button().props.onPress();
+        await flush();
+        return opened.items;
+    };
+    let items = await open();
     assert.equal(opened.anchorKey, "sg-more");
     assert.deepEqual(
-        opened.items.map((/** @type {any} */ item) => item.title),
-        ["Refresh"],
+        items.map((/** @type {any} */ item) => item.title || item.kind),
+        ["Show Unread", "separator", "Refresh"],
     );
+    assert.equal(items[0].icon, "notifications");
+    assert.ok(!("checked" in items[0]), "no tick");
+    await open("Show Unread");
+    items = await open();
+    assert.equal(items[0].title, "Hide Unread");
+    assert.equal(items[0].icon, "notifications");
+    await open("Hide Unread");
+    items = await open();
+    assert.equal(items[0].title, "Show Unread");
 });

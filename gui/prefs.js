@@ -22,13 +22,23 @@ const HEIGHT = Object.freeze({ initial: 360, min: 120, max: 1200, grow: 600 });
  * @property {string[]} collapsed The app's own server's collapsed group paths, and `UNGROUPED`.
  * @property {string[]} unread Sessions of the app's own server the user marked unread here.
  * @property {boolean} showArchived The Archive view is open instead of the active list.
+ * @property {boolean} showUnread The active list starts each server's groups with the Unread group: the sessions that
+ *   run, are unread or wait for an answer.
  * @property {Record<string, ServerPrefsValue>} servers Every other server's collapsed groups and unread marks, by key.
  * @property {string[]} collapsedServers Server sections shown collapsed, by key, while the section lists several.
  * @property {number} height The most the section's list takes, in points, before it scrolls.
  */
 
 /** @returns {PrefsValue} */
-const initialPrefs = () => ({ collapsed: [], unread: [], showArchived: false, servers: {}, collapsedServers: [], height: HEIGHT.initial });
+const initialPrefs = () => ({
+    collapsed: [],
+    unread: [],
+    showArchived: false,
+    showUnread: false,
+    servers: {},
+    collapsedServers: [],
+    height: HEIGHT.initial,
+});
 
 const strings = (/** @type {unknown} */ value) => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : []);
 
@@ -48,6 +58,7 @@ function normalize(value) {
         collapsed: strings(value.collapsed),
         unread: strings(value.unread),
         showArchived: value.showArchived === true,
+        showUnread: value.showUnread === true,
         servers,
         collapsedServers: strings(value.collapsedServers),
         height: Math.min(HEIGHT.max, Math.max(HEIGHT.min, Math.round(height))),
