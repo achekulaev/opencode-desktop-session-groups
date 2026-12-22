@@ -396,16 +396,18 @@ function createSidebar(ctx, deps) {
 
         /** Runs, is unread or waits for an answer: what the Unread group holds. @param {SessionEntry} entry */
         const pending = (entry) => server.asking(entry.id) || server.working(entry.id) || server.unread(entry);
+        /** The Unread group lists waiting for an answer first, then running, then unread. @param {SessionEntry} entry */
+        const unreadRank = (entry) => (server.asking(entry.id) ? 0 : server.working(entry.id) ? 1 : 2);
         /**
-         * The Unread group's sessions, in the order their groups list them. Only in the active list, and not while
-         * searching: the results show every match in its group.
+         * The Unread group's sessions, each kind newest first. Only in the active list, and not while searching: the
+         * results show every match in its group.
          */
         const unreadList =
             actions.showUnread() && !archiveView && !searching
                 ? index
                       .entries()
                       .filter((entry) => !entry.archived && pending(entry))
-                      .sort((a, b) => rank(a) - rank(b) || b.updated - a.updated)
+                      .sort((a, b) => unreadRank(a) - unreadRank(b) || b.updated - a.updated)
                 : [];
 
         /** Everything the server's section holds, summed up as a collapsed group's row shows it. */

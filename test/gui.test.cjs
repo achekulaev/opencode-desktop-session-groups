@@ -621,17 +621,17 @@ test("the Unread group sits on top with what runs, is unread or waits, which sta
     const shown = lines(rows);
     const unread = unreadRows(rows).map((row) => texts(row)[0]);
     assert.equal(rows[0], unreadRows(rows)[0], "it's the first row");
-    // Waiting and unread first, then running, each newest first, as in a group. Release quickparse 1.0 waits for its
+    // Waiting for your answer first, then running, then unread, each newest first. Release quickparse 1.0 waits for its
     // subagent's answer.
     assert.deepEqual(unread, [
         "Unread",
         "Release quickparse 1.0",
         "Pick a feature flag service",
+        "Upgrade React Native to 0.76",
+        "Fix rounding in invoice totals",
         "Add Apple Pay to checkout",
         "Move CI to GitHub Actions",
         "Triage new issues",
-        "Upgrade React Native to 0.76",
-        "Fix rounding in invoice totals",
     ]);
     assert.equal(texts(rows[0])[1], "7");
     // They show in their own groups too, and read sessions don't show in Unread.
