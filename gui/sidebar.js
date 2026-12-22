@@ -3,7 +3,7 @@
 
 const ui = require("@opencode/ui");
 const groups = require("./groups");
-const { UNGROUPED, HEIGHT } = require("./prefs");
+const { UNGROUPED, UNREAD, HEIGHT } = require("./prefs");
 const { MAX_DEPTH } = require("./server");
 
 /** A row's height, as the app's own sidebar rows. */
@@ -29,6 +29,8 @@ const SEARCH_DELAY = 0.25;
 const SEARCH_KEY = "sg-search";
 /** The toolbar's ⋮ button, which its menu opens beside. */
 const MORE_KEY = "sg-more";
+/** The Unread group's icon, also on Show Unread in the ⋮ menu. */
+const UNREAD_ICON = "notifications";
 /** Keys the Archive view folds its groups and servers with start with this, apart from the active list's. */
 const ARCHIVE_KEY = "\u0000archive";
 
@@ -392,6 +394,20 @@ function createSidebar(ctx, deps) {
 
         const empty = tree.roots.length === 0 && tree.ungrouped.length === 0;
 
+        /** Runs, is unread or waits for an answer: what the Unread group holds. @param {SessionEntry} entry */
+        const pending = (entry) => server.asking(entry.id) || server.working(entry.id) || server.unread(entry);
+        /**
+         * The Unread group's sessions, in the order their groups list them. Only in the active list, and not while
+         * searching: the results show every match in its group.
+         */
+        const unreadList =
+            actions.showUnread() && !archiveView && !searching
+                ? index
+                      .entries()
+                      .filter((entry) => !entry.archived && pending(entry))
+                      .sort((a, b) => rank(a) - rank(b) || b.updated - a.updated)
+                : [];
+
         /** Everything the server's section holds, summed up as a collapsed group's row shows it. */
         const summary = () => ({
             count: tree.roots.reduce((sum, node) => sum + node.count, 0) + tree.ungrouped.length,
@@ -461,6 +477,29 @@ function createSidebar(ctx, deps) {
             if (open) for (const entry of list) pushSession(rows, entry, 1);
         }
 
+        /**
+         * The Unread group, on top of the server's groups while it holds something. Its sessions show in their own
+         * groups too, without their subagents here, and its count always shows: nothing sweeps or spins in its place.
+         * @param {Row[]} rows
+         */
+        function pushUnread(rows) {
+            if (unreadList.length === 0) return;
+            const open = !server.isCollapsed(UNREAD);
+            rows.push({
+                key: `r\n${server.key}`,
+                height: ROW,
+                kind: "unread",
+                server,
+                count: unreadList.length,
+                open,
+                collapseKey: UNREAD,
+                unread: !open && unreadList.some(shownUnread),
+            });
+            if (!open) return;
+            for (const entry of unreadList)
+                rows.push({ key: `r\n${sessionKey(server.key, entry.id)}`, height: ROW, kind: "session", server, entry, depth: 1, here, inUnread: true });
+        }
+
         /** @param {Row[]} rows */
         function pushStatus(rows) {
             if (index.status() === "error")
@@ -471,6 +510,7 @@ function createSidebar(ctx, deps) {
         /** The server's groups and sessions, as the list shows them while it shows one server. @param {Row[]} rows */
         function pushBody(rows) {
             if (index.status() !== "ready") return pushStatus(rows);
+            pushUnread(rows);
             if (!archiveView && server.data.settings.missing() && !searching)
                 rows.push({
                     key: `p\n${server.key}`,
@@ -517,6 +557,7 @@ function createSidebar(ctx, deps) {
                 rows.push({ key: `n\n${server.key}`, height: NOTE, kind: "note", text: "Not connected. Its sessions show once the app connects to it." });
                 return;
             }
+            pushUnread(rows);
             if (!archiveView && server.data.settings.missing() && !searching)
                 rows.push({
                     key: `p\n${server.key}`,
@@ -660,7 +701,15 @@ function createSidebar(ctx, deps) {
         const title = working
             ? shimmer(entry.title, Object.assign({}, TITLE, { opacity: dim }), "text-chrome", still)
             : ui.text(entry.title, TITLE, unread || asking ? { color, opacity: dim, weight: "semibold" } : { color, opacity: dim });
-        const hint = [entry.title, entry.directory, entry.archived && "Archived", asking && "Waiting for your answer"].filter(Boolean).join("\n");
+        const hint = [
+            entry.title,
+            entry.directory,
+            row.inUnread && (entry.group ? `In ${groups.displayPath(entry.group)}` : "Ungrouped"),
+            entry.archived && "Archived",
+            asking && "Waiting for your answer",
+        ]
+            .filter(Boolean)
+            .join("\n");
         const node = frame(
             row,
             Object.assign(
@@ -674,7 +723,7 @@ function createSidebar(ctx, deps) {
             ),
             compact([
                 ui.box(SLOT, { opacity: dim }, [
-                    hot && subagents.has(id)
+                    hot && subagents.has(id) && !row.inUnread
                         ? expandButton(row.key, server, id)
                         : statusMark({ asking, working, unread, failed: entry.failed }),
                 ]),
@@ -686,12 +735,10 @@ function createSidebar(ctx, deps) {
             ]),
         );
         const group = `sg\n${server.key}`;
-        return indent(
-            row,
-            ui.dropZone({ key: `${row.key}\ndrop`, group, grow: 1, minW: 0, onDrop: dropInto(server, entry.group) }, [
-                ui.dragItem({ key: `${row.key}\ndrag`, group, data: id, label: entry.title, w: "full" }, [node]),
-            ]),
-        );
+        const drag = ui.dragItem({ key: `${row.key}\ndrag`, group, data: id, label: entry.title, w: "full" }, [node]);
+        // In the Unread group a session can be dragged to a group, but nothing drops onto it: it isn't in a group there.
+        if (row.inUnread) return indent(row, ui.box({ grow: 1, minW: 0 }, [drag]));
+        return indent(row, ui.dropZone({ key: `${row.key}\ndrop`, group, grow: 1, minW: 0, onDrop: dropInto(server, entry.group) }, [drag]));
     }
 
     /** Shows or hides a session's subagents. @param {string} key @param {ServerActions} server @param {string} id */
@@ -849,6 +896,33 @@ function createSidebar(ctx, deps) {
         );
     }
 
+    /**
+     * The Unread group's row: its count, always. Something in it nearly always runs, so a sweep or spinner in the
+     * count's place would say nothing. It has no menu.
+     * @param {Row} row @param {boolean} hot
+     */
+    function unreadRow(row, hot) {
+        /** @type {ServerActions} */
+        const server = row.server;
+        return indent(
+            row,
+            frame(
+                row,
+                {
+                    label: "Unread",
+                    help: "Sessions that are running, unread or waiting for your answer. They're in their own groups too.",
+                    onPress: () => server.toggleCollapsed(row.collapseKey),
+                },
+                [
+                    ui.box(SLOT, [toggle(row.open, hot, UNREAD_ICON)]),
+                    ui.text("Unread", NAME, { color: "text-chrome" }),
+                    ui.spacer(),
+                    countBadge(row.count, row.unread),
+                ],
+            ),
+        );
+    }
+
     /** @param {Row} row @param {boolean} hot */
     function serverRow(row, hot) {
         /** @type {ServerActions} */
@@ -979,6 +1053,8 @@ function createSidebar(ctx, deps) {
                 return groupRow(row, hot);
             case "ungrouped":
                 return ungroupedRow(row, hot);
+            case "unread":
+                return unreadRow(row, hot);
             case "server":
                 return serverRow(row, hot);
             case "note":
@@ -1110,9 +1186,6 @@ function createSidebar(ctx, deps) {
             }),
         ]);
     }
-
-    /** The Unread group's icon, also on its menu item. */
-    const UNREAD_ICON = "notifications";
 
     /** The toolbar's ⋮ menu. @returns {MenuLine[]} */
     function moreMenu() {

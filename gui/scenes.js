@@ -78,6 +78,7 @@ const { withAncestors } = require("./groups");
  * @property {string[]} [collapsedServers] Server sections shown collapsed, by server name.
  * @property {string[]} [expanded] Sessions and subagents whose subagents show.
  * @property {boolean} [showArchived] The Archive view is open.
+ * @property {boolean} [showUnread] The Unread group shows on top of each server's groups.
  * @property {string} [query] Typed into the search field.
  */
 
@@ -248,6 +249,16 @@ const scenes = [
         world,
         current: "Weekly dependency updates",
         query: "test",
+    },
+    {
+        id: "unread",
+        title: "Unread",
+        description: "The Unread group on top: running, unread and waiting sessions, which stay in their own groups too",
+        world,
+        current: "Weekly dependency updates",
+        collapsed: ["Acme Store/Mobile app", "Open source", "Research"],
+        ungroupedCollapsed: true,
+        showUnread: true,
     },
     {
         id: "archive",

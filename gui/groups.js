@@ -10,6 +10,9 @@ const LEGACY_METADATA_KEY = "session-folders";
 /** The Ungrouped section's key among collapsed groups; no group path can contain a NUL. */
 const UNGROUPED = "\u0000ungrouped";
 
+/** The Unread group's key among collapsed groups. */
+const UNREAD = "\u0000unread";
+
 /** The most text a group's context may hold. */
 const MAX_CONTEXT_LENGTH = 100000;
 
@@ -274,6 +277,7 @@ const plural = (count, one, other) => `${count} ${count === 1 ? one : other}`;
 module.exports = {
     METADATA_KEY,
     UNGROUPED,
+    UNREAD,
     MAX_CONTEXT_LENGTH,
     isUnread,
     activityTime,

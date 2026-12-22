@@ -610,3 +610,100 @@ test("the toolbar's ⋮ button opens a menu with Refresh, in place of the Refres
     items = await open();
     assert.equal(items[0].title, "Show Unread");
 });
+
+/** The Unread group's rows: its own, then its sessions'. @param {any[]} rows */
+const unreadRows = (rows) => rows.filter((row) => row.props.key.startsWith("r\n"));
+
+test("the Unread group sits on top with what runs, is unread or waits, which stay in their own groups too", async () => {
+    const host = load({ demo: "unread" });
+    await flush();
+    const { rows } = host.section();
+    const shown = lines(rows);
+    const unread = unreadRows(rows).map((row) => texts(row)[0]);
+    assert.equal(rows[0], unreadRows(rows)[0], "it's the first row");
+    // Waiting and unread first, then running, each newest first, as in a group. Release quickparse 1.0 waits for its
+    // subagent's answer.
+    assert.deepEqual(unread, [
+        "Unread",
+        "Release quickparse 1.0",
+        "Pick a feature flag service",
+        "Add Apple Pay to checkout",
+        "Move CI to GitHub Actions",
+        "Triage new issues",
+        "Upgrade React Native to 0.76",
+        "Fix rounding in invoice totals",
+    ]);
+    assert.equal(texts(rows[0])[1], "7");
+    // They show in their own groups too, and read sessions don't show in Unread.
+    assert.equal(shown.filter((line) => line.startsWith("Fix rounding in invoice totals")).length, 2);
+    assert.ok(!unread.includes("Weekly dependency updates"));
+    // No subagents under them there, nor a chevron to show them.
+    assert.ok(!unread.includes("Run the checkout tests"));
+    const fix = unreadRows(rows).find((row) => texts(row)[0] === "Fix rounding in invoice totals");
+    find(fix, (item) => item.type === "frame").props.onHover({ entered: true });
+    const hot = unreadRows(host.section().rows).find((row) => texts(row)[0] === "Fix rounding in invoice totals");
+    assert.ok(!find(hot, (item) => item.props && item.props.label === "Show subagents"));
+    assert.ok(find(hot, (item) => item.type === "loader"), "its spinner shows instead");
+    // Nothing drops onto them, as they're not in a group there, but they can be dragged to one.
+    assert.ok(!find(hot, (item) => item.type === "dropZone"));
+    assert.ok(find(hot, (item) => item.type === "dragItem"));
+});
+
+test("the Unread group always shows its count, with no sweep, spinner or menu in its place", async () => {
+    const host = load({ demo: "unread" });
+    await flush();
+    /** The Unread group's own row, hovered or not. @param {boolean} hovered */
+    const head = (hovered) => {
+        const row = unreadRows(host.section().rows)[0];
+        find(row, (item) => item.type === "frame").props.onHover({ entered: hovered });
+        return unreadRows(host.section().rows)[0];
+    };
+    /** @param {any} row */
+    const badge = (row) => find(row, (item) => item.type === "text" && /^\d+$/.test(String(item.content)));
+    for (const collapsed of [false, true]) {
+        for (const hovered of [false, true]) {
+            const row = head(hovered);
+            assert.equal(badge(row).content, "7");
+            assert.ok(!find(row, (item) => item.type === "loader" || (item.props && item.props.loop)), "nothing spins or sweeps");
+            assert.ok(!find(row, (item) => item.type === "iconButton"), "no menu button");
+            const icon = hovered ? (collapsed ? "chevron-right" : "chevron-down") : "notifications";
+            assert.equal(find(row, (item) => item.type === "icon").content, icon);
+        }
+        if (!collapsed) pressRow(host, "Unread");
+    }
+    // Collapsed, it hides its sessions, and its count turns the unread colour.
+    const rows = unreadRows(host.section().rows);
+    assert.equal(rows.length, 1);
+    assert.equal(find(rows[0], (item) => item.props && item.props.radius === 9).props.fill, "accent");
+});
+
+test("the Unread group hides while it holds nothing, while searching and in the Archive view", async () => {
+    const now = Date.now();
+    const server = liveServer({
+        ses_2: {
+            id: "ses_2",
+            title: "Explore the code",
+            time: { created: now - 5000, busy: now - 4000, idle: now - 3000, viewed: now - 3000 },
+            location: { directory: "/Users/me" },
+            tokens: { input: 10, output: 10 },
+        },
+    });
+    const services = Object.assign(server.services, {
+        Menu: {
+            OpenAsync: async (/** @type {any} */ spec) => spec.items.find((/** @type {any} */ item) => item.title === "Show Unread").id,
+        },
+    });
+    const host = load({ services });
+    await flush();
+    await find(host.section().root, (item) => item.type === "iconButton" && item.props.key === "sg-more").props.onPress();
+    await flush();
+    assert.equal(unreadRows(host.section().rows).length, 0, "nothing runs or is unread");
+    server.events["session."].Fire({ type: "session.execution.started", data: { sessionID: "ses_2" }, serverId: "local" });
+    assert.deepEqual(unreadRows(host.section().rows).map((row) => texts(row)[0]), ["Unread", "Explore the code"]);
+    const editor = find(host.section().root, (item) => item.type === "field").props.editor;
+    editor.SetText("explore");
+    assert.equal(unreadRows(host.section().rows).length, 0, "not while searching");
+    editor.SetText("");
+    archiveButton(host).props.onPress();
+    assert.equal(unreadRows(host.section().rows).length, 0, "not in the Archive view");
+});

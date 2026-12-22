@@ -1,7 +1,7 @@
 // The sidebar's own state, saved with the app: which groups are collapsed, which sessions the user marked unread, and
 // how the section looks. Every window shares one copy.
 
-const { UNGROUPED } = require("./groups");
+const { UNGROUPED, UNREAD } = require("./groups");
 
 /**
  * The section's height when the user hasn't dragged it yet, the least and most it takes, and the most rows push it
@@ -12,14 +12,14 @@ const HEIGHT = Object.freeze({ initial: 360, min: 120, max: 1200, grow: 600 });
 
 /**
  * @typedef {object} ServerPrefsValue
- * @property {string[]} collapsed Collapsed group paths, and `UNGROUPED` for the Ungrouped section. The Archive view's
- *   keys have a prefix, so it keeps its own fold of the same tree.
+ * @property {string[]} collapsed Collapsed group paths, `UNGROUPED` for the Ungrouped section and `UNREAD` for the
+ *   Unread group. The Archive view's keys have a prefix, so it keeps its own fold of the same tree.
  * @property {string[]} unread Sessions the user marked unread here. Opening one clears its mark.
  */
 
 /**
  * @typedef {object} PrefsValue
- * @property {string[]} collapsed The app's own server's collapsed group paths, and `UNGROUPED`.
+ * @property {string[]} collapsed The app's own server's collapsed group paths, `UNGROUPED` and `UNREAD`.
  * @property {string[]} unread Sessions of the app's own server the user marked unread here.
  * @property {boolean} showArchived The Archive view is open instead of the active list.
  * @property {boolean} showUnread The active list starts each server's groups with the Unread group: the sessions that
@@ -159,4 +159,4 @@ function serverPrefs(prefs, key, builtin) {
     };
 }
 
-module.exports = { HEIGHT, UNGROUPED, initialPrefs, normalize, createStoredPrefs, createMemoryPrefs, serverPrefs };
+module.exports = { HEIGHT, UNGROUPED, UNREAD, initialPrefs, normalize, createStoredPrefs, createMemoryPrefs, serverPrefs };

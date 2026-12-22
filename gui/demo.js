@@ -331,6 +331,7 @@ function createDemoWorld(ctx, sceneId, notify) {
                 servers: others,
                 collapsedServers: built.filter(({ data }) => (scene.collapsedServers || []).includes(data.name())).map(({ data }) => data.key),
                 showArchived: scene.showArchived || false,
+                showUnread: scene.showUnread || false,
             }),
         );
         CurrentChanged.Fire();
