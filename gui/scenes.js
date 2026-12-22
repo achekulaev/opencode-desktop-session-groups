@@ -215,12 +215,13 @@ const scenes = [
     {
         id: "overview",
         title: "Overview",
-        description: "Groups and subgroups, running, unread and waiting sessions, subagents: the README's screenshot",
+        description: "The Unread group, groups and subgroups, running, unread and waiting sessions, subagents: the README's screenshot",
         world,
         current: "Weekly dependency updates",
         collapsed: ["Acme Store/Mobile app", "Open source", "Research"],
         ungroupedCollapsed: true,
         expanded: ["Fix rounding in invoice totals"],
+        showUnread: true,
     },
     {
         id: "subagents",

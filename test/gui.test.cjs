@@ -380,6 +380,8 @@ function pressRow(host, title) {
 test("the line under the list stays where it was dragged, and only rows that outgrow it push it down", async () => {
     const host = load({ demo: "overview" });
     await flush();
+    // Folded, the Unread group leaves room for a group to grow before the line reaches HEIGHT.grow.
+    pressRow(host, "Unread");
     const fits = rowsHeight(host.section().rows);
     // Room to spare: collapsing and expanding a group leaves the line where it is.
     dragLine(host, fits + 100);
@@ -570,7 +572,8 @@ test("the toolbar's ⋮ button opens a menu with Refresh, in place of the Refres
     /** @type {string | undefined} */
     let pick;
     const host = load({
-        demo: "overview",
+        // A scene that starts with the Unread group hidden.
+        demo: "questions",
         services: {
             Menu: {
                 OpenAsync: async (/** @type {any} */ spec) => {
