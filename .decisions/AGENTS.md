@@ -16,6 +16,7 @@ one way and not another. Read this index when a session starts, then only the de
 | [Title colours](title-colours.md) | Changing a session's or subagent's title or time colour, or a title's weight |
 | [Archive is its own view](archive-view.md) | Working on archived sessions or groups, the archive button, or archive search |
 | [RoutedChanged's session has no serverId](routed-changed-has-no-server.md) | Using `Sessions.RoutedChanged`, the open session isn't highlighted, or Desktop has a new version |
+| [Sessions are dragged by a handle](drag-by-a-handle.md) | Changing a session's row or how it's dragged, or a row can't be dragged |
 | [Row spacing lives in the rows](row-spacing-in-rows.md) | Changing the space between rows, or the list's height |
 | [Publishing to npm](publishing-to-npm.md) | Bumping the version, tagging or publishing |
 | [The README's screenshot](readme-screenshot.md) | Taking or replacing a screenshot of the section |

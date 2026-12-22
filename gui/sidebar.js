@@ -55,6 +55,13 @@ const NOTE_TEXT = Object.freeze({ size: 12, lineHeight: 16, color: "text-faint",
 const MESSAGE_TEXT = Object.freeze({ size: 12, lineHeight: 16, color: "text-muted", wrap: true, maxLines: 3 });
 const COUNT = Object.freeze({ minW: 18, h: 18, px: 5, radius: 9, center: true, shrink: false });
 const COUNT_TEXT = Object.freeze({ size: 11, lineHeight: 18, tabular: true, noWrap: true });
+/**
+ * What a session is dragged by. The row itself can't be the drag item: it takes presses, and the app then never starts
+ * a drag. The handle is always in the row, only fainter, so that it's still there as the pointer leaves the row.
+ */
+const HANDLE = Object.freeze({ w: 14, h: 20, shrink: false, cursor: "grab", help: "Drag to another group" });
+const HANDLE_BOX = Object.freeze({ w: 14, h: 20, center: true });
+const HANDLE_TEXT = Object.freeze({ size: 11, color: "text-faint" });
 const DOT = Object.freeze({ w: 7, h: 7, radius: 3.5 });
 const IDLE = Object.freeze({ w: 6, h: 6, radius: 3, fill: "text-faint", opacity: 0.35 });
 /** @param {UiIconButtonProps} props */
@@ -656,6 +663,7 @@ function createSidebar(ctx, deps) {
             ? shimmer(entry.title, Object.assign({}, TITLE, { opacity: dim }), "text-chrome", still)
             : ui.text(entry.title, TITLE, unread || asking ? { color, opacity: dim, weight: "semibold" } : { color, opacity: dim });
         const hint = [entry.title, entry.directory, entry.archived && "Archived", asking && "Waiting for your answer"].filter(Boolean).join("\n");
+        const group = `sg\n${server.key}`;
         const node = frame(
             row,
             Object.assign(
@@ -675,17 +683,18 @@ function createSidebar(ctx, deps) {
                 ]),
                 title,
                 row.searching && ui.text(groups.basename(entry.directory), PROJECT, { opacity: dim }),
+                ui.dragItem(
+                    Object.assign({ key: `${row.key}\ndrag`, group, data: id, label: entry.title, opacity: hot ? 1 : 0.35 }, HANDLE),
+                    [ui.box(HANDLE_BOX, [ui.text("⠿", HANDLE_TEXT)])],
+                ),
                 hot
                     ? menuButton(row.key, label, () => void openMenu(row.key, label, lines, menuAt(row.key)))
                     : ui.text(age(entry.updated, now, App.Locale()), META, Object.assign(recency(entry.updated, now), { opacity: dim })),
             ]),
         );
-        const group = `sg\n${server.key}`;
         return indent(
             row,
-            ui.dropZone({ key: `${row.key}\ndrop`, group, grow: 1, minW: 0, onDrop: dropInto(server, entry.group) }, [
-                ui.dragItem({ key: `${row.key}\ndrag`, group, data: id, label: entry.title, w: "full" }, [node]),
-            ]),
+            ui.dropZone({ key: `${row.key}\ndrop`, group, grow: 1, minW: 0, onDrop: dropInto(server, entry.group) }, [node]),
         );
     }
 

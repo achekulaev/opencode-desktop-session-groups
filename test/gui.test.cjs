@@ -230,6 +230,10 @@ test("the live sidebar loads sessions and groups, follows events and moves dropp
         const [band, copy] = [layer, layer.children[0]].map((box) => Number(box.props.loop.split(":")[2]) * box.props.w);
         assert.equal(band, -copy);
     }
+    // It's dragged by its handle, which holds nothing pressable and isn't around the row, as that takes presses.
+    const handle = find(rows[explore], (item) => item.type === "dragItem");
+    assert.equal(handle.props.data, "ses_2");
+    assert.ok(!find(handle, (item) => item.props && item.props.onPress), "nothing in the handle takes presses");
     // Dropping it on Empty moves it there.
     const empty = find(rows[0], (item) => item.type === "dropZone");
     empty.props.onDrop({ data: "ses_2", placement: "inside" });
