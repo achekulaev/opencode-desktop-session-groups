@@ -725,13 +725,19 @@ test("a session read from the Unread group stays there, in its place, until anot
     assert.equal(texts(unreadRows(host.section().rows)[0])[1], "6");
 });
 
-test("a group's question mark is as big as its count, and a session's as big as its dot's place", async () => {
+test("a waiting session's mark is a filled question mark, as big as the count in a group's count place", async () => {
     const host = load({ demo: "questions" });
     await flush();
     const { rows } = host.section();
     /** @param {string} title */
-    const mark = (title) => find(rows[lines(rows).findIndex((line) => line.startsWith(title))], (item) => item.type === "icon" && item.content === "help");
+    const mark = (title) =>
+        find(rows[lines(rows).findIndex((line) => line.startsWith(title))], (item) => item.props && item.props.label === "Waiting for your answer");
     // Acme Store is collapsed, holding a session that waits for your answer.
-    assert.equal(mark("Acme Store").props.size, 18);
-    assert.equal(mark("Release quickparse 1.0").props.size, 14);
+    for (const [title, size] of /** @type {const} */ ([["Acme Store", 18], ["Release quickparse 1.0", 14]])) {
+        const circle = mark(title);
+        assert.deepEqual([circle.props.w, circle.props.h, circle.props.radius], [size, size, size / 2], title);
+        assert.equal(circle.props.fill, "status-warning");
+        assert.equal(circle.children[0].content, "?");
+        assert.equal(circle.children[0].props.color, "text-on-accent");
+    }
 });

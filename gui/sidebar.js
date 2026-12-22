@@ -633,8 +633,15 @@ function createSidebar(ctx, deps) {
     /** @param {boolean} open */
     const chevron = (open) => ui.icon(open ? "chevron-down" : "chevron-right", { size: 12, color: "icon-weak" });
 
-    /** The question mark of a session waiting for your answer. @param {number} size */
-    const askingMark = (size) => ui.icon("help", { size, color: "status-warning", label: "Waiting for your answer" });
+    /**
+     * The mark of a session waiting for your answer: a white question mark on a filled circle `size` across, so it
+     * stands out more than the app's outline `help` icon did.
+     * @param {number} size
+     */
+    const askingMark = (size) =>
+        ui.box({ w: size, h: size, radius: size / 2, fill: "status-warning", center: true, shrink: false, role: "img", label: "Waiting for your answer" }, [
+            ui.text("?", { size: Math.round(size * 0.72), weight: "bold", lineHeight: size, noWrap: true, color: "text-on-accent" }),
+        ]);
 
     /** Under the folder: a question mark while waiting for an answer, a spinner while working, else a dot. */
     function statusMark(/** @type {{ asking: boolean, working: boolean, unread?: boolean, failed?: boolean }} */ state) {
@@ -664,7 +671,7 @@ function createSidebar(ctx, deps) {
         /** @type {string} */ label,
     ) {
         if (hot && menu) return [menuButton(row.key, label, menu)];
-        // At the count's height: at a title's size, the icon's circle draws smaller than the count's.
+        // As big as the count, where it takes the count's place.
         if (row.asking) return [ui.box(COUNT_SLOT, [askingMark(COUNT.h)])];
         if (row.working) return [ui.box(SLOT, [statusMark({ asking: false, working: true })])];
         return [row.count > 0 ? countBadge(row.count, row.unread) : null];

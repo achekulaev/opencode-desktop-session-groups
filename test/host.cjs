@@ -245,9 +245,10 @@ function find(root, test) {
     return undefined;
 }
 
-/** Every text a node shows, in order. @param {any} root @returns {string[]} */
+/** Every text a node shows, in order, but an image's: it's read by its label. @param {any} root @returns {string[]} */
 function texts(root) {
     if (!root || typeof root !== "object") return [];
+    if (root.props && root.props.role === "img") return [];
     const own = root.type === "text" || root.type === "shimmer" ? [String(root.content)] : [];
     return own.concat(...(root.children || []).map(texts));
 }
