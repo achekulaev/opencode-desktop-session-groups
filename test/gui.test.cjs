@@ -707,3 +707,20 @@ test("the Unread group hides while it holds nothing, while searching and in the 
     archiveButton(host).props.onPress();
     assert.equal(unreadRows(host.section().rows).length, 0, "not in the Archive view");
 });
+
+test("a session read from the Unread group stays there, in its place, until another session is opened", async () => {
+    const host = load({ demo: "unread" });
+    await flush();
+    const order = () => unreadRows(host.section().rows).map((row) => texts(row)[0]);
+    const before = order();
+    const apple = unreadRows(host.section().rows).find((row) => texts(row)[0] === "Add Apple Pay to checkout");
+    find(apple, (item) => item.type === "frame").props.onPress();
+    await flush();
+    assert.deepEqual(order(), before, "it keeps its place");
+    const title = find({ children: unreadRows(host.section().rows) }, (item) => item.type === "text" && item.content === "Add Apple Pay to checkout");
+    assert.equal(title.props.weight, "regular", "it's read");
+    pressRow(host, "Retry failed payment webhooks");
+    await flush();
+    assert.deepEqual(order(), before.filter((name) => name !== "Add Apple Pay to checkout"));
+    assert.equal(texts(unreadRows(host.section().rows)[0])[1], "6");
+});

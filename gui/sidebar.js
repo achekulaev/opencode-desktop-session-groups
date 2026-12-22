@@ -191,6 +191,14 @@ function createSidebar(ctx, deps) {
 
     /** The current session's row, to scroll into view once it shows. @type {string | undefined} */
     let reveal;
+    /**
+     * The session you're reading stays in the Unread group, at the place it had there, until you open another: its
+     * key and its rank in the group. So reading it doesn't take its row from under the pointer.
+     * @type {{ key: string, rank: number } | undefined}
+     */
+    let kept;
+    /** The Unread groups' sessions as they were last built, with their ranks, by session key. @type {Map<string, number>} */
+    let lastUnread = new Map();
     /** The list has been drawn once: a view that shows after that fades in. */
     let drawn = false;
 
@@ -229,6 +237,10 @@ function createSidebar(ctx, deps) {
     world.CurrentChanged.Connect(() => {
         const current = world.current();
         reveal = current ? sessionKey(current.server, current.id) : undefined;
+        // Opening a session that was in the Unread group keeps it there; the one kept before leaves. It may already be
+        // read by now, so this looks at the group as it was last built.
+        const rank = reveal === undefined ? undefined : lastUnread.get(reveal);
+        kept = reveal !== undefined && rank !== undefined ? { key: reveal, rank } : undefined;
         if (!current) return;
         // The current session is a subagent: find the subagents above it, to show it under its root session.
         const server = actions.forServer(current.server);
@@ -399,16 +411,19 @@ function createSidebar(ctx, deps) {
         /** The Unread group lists waiting for an answer first, then running, then unread. @param {SessionEntry} entry */
         const unreadRank = (entry) => (server.asking(entry.id) ? 0 : server.working(entry.id) ? 1 : 2);
         /**
-         * The Unread group's sessions, each kind newest first. Only in the active list, and not while searching: the
-         * results show every match in its group.
+         * The Unread group's sessions, each kind newest first, with the session kept there while you read it. Only in
+         * the active list, and not while searching: the results show every match in its group.
+         * @type {{ entry: SessionEntry, rank: number }[]}
          */
-        const unreadList =
-            actions.showUnread() && !archiveView && !searching
-                ? index
-                      .entries()
-                      .filter((entry) => !entry.archived && pending(entry))
-                      .sort((a, b) => unreadRank(a) - unreadRank(b) || b.updated - a.updated)
-                : [];
+        const unreadList = [];
+        if (actions.showUnread() && !archiveView && !searching)
+            for (const entry of index.entries()) {
+                if (entry.archived) continue;
+                const held = kept && kept.key === sessionKey(server.key, entry.id) ? kept.rank : undefined;
+                const at = pending(entry) ? unreadRank(entry) : held;
+                if (at !== undefined) unreadList.push({ entry, rank: at });
+            }
+        unreadList.sort((a, b) => a.rank - b.rank || b.entry.updated - a.entry.updated);
 
         /** Everything the server's section holds, summed up as a collapsed group's row shows it. */
         const summary = () => ({
@@ -495,10 +510,10 @@ function createSidebar(ctx, deps) {
                 count: unreadList.length,
                 open,
                 collapseKey: UNREAD,
-                unread: !open && unreadList.some(shownUnread),
+                unread: !open && unreadList.some(({ entry }) => shownUnread(entry)),
             });
             if (!open) return;
-            for (const entry of unreadList)
+            for (const { entry } of unreadList)
                 rows.push({ key: `r\n${sessionKey(server.key, entry.id)}`, height: ROW, kind: "session", server, entry, depth: 1, here, inUnread: true });
         }
 
@@ -571,7 +586,7 @@ function createSidebar(ctx, deps) {
             if (tree.ungrouped.length > 0 || (!archiveView && !searching)) pushUngrouped(rows);
         }
 
-        return { server, empty, here, ready: index.status() === "ready", archivedCount, pushBody, pushSection };
+        return { server, empty, here, ready: index.status() === "ready", archivedCount, unread: unreadList, pushBody, pushSection };
     }
 
     /**
@@ -600,6 +615,13 @@ function createSidebar(ctx, deps) {
             row.top = at > 0 ? GAP : 0;
         });
         const archived = archiveView ? views.reduce((sum, view) => sum + view.archivedCount, 0) : undefined;
+        lastUnread = new Map();
+        for (const view of views) for (const { entry, rank } of view.unread) lastUnread.set(sessionKey(view.server.key, entry.id), rank);
+        // The session you're reading keeps its place in the Unread group once it's read, until you open another.
+        const current = world.current();
+        const reading = current ? sessionKey(current.server, current.id) : undefined;
+        const held = reading === undefined ? undefined : lastUnread.get(reading);
+        if (reading !== undefined && held !== undefined) kept = { key: reading, rank: held };
         built = { version, rows: list, archived };
         return list;
     }
