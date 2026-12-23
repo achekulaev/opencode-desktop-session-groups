@@ -1143,6 +1143,60 @@ test("a session's menu in the Unread group has Jump to group in Move to group's 
     assert.equal(list.props.scrollToIndex, at(rows, loose, false));
 });
 
+test("Option held as a session's menu opens adds Delete… after Archive, which deletes the session once confirmed", async () => {
+    /** @type {any} */
+    let opened;
+    let pick = "";
+    /** @type {any[]} */
+    const asked = [];
+    const host = load({
+        demo: "overview",
+        services: {
+            Menu: {
+                OpenAsync: async (/** @type {any} */ spec) => {
+                    opened = spec;
+                    const item = spec.items.find((/** @type {any} */ entry) => entry.title === pick);
+                    return item ? item.id : null;
+                },
+            },
+            Dialog: {
+                Open() {},
+                Close() {},
+                IsOpen: () => false,
+                ConfirmAsync: async (/** @type {any} */ spec) => {
+                    asked.push(spec);
+                    return true;
+                },
+                PromptAsync: async () => null,
+                SelectAsync: async () => null,
+            },
+        },
+    });
+    await flush();
+    const title = "Retry failed payment webhooks";
+    const row = () => {
+        const { rows } = host.section();
+        return rows[lines(rows).findIndex((line) => line.startsWith(title))];
+    };
+    const titles = () => opened.items.map((/** @type {any} */ item) => item.title || "-");
+    find(row(), (item) => item.type === "frame").props.onHover({ entered: true });
+    const button = () => find(row(), (item) => item.type === "iconButton" && item.props.icon === "outline-dots");
+    await button().props.onPress({ kind: "press" });
+    assert.deepEqual(titles(), ["Mark as unread", "Rename…", "-", "Move to group…", "-", "Archive"]);
+    await button().props.onPress({ kind: "press", alt: true });
+    assert.deepEqual(titles(), ["Mark as unread", "Rename…", "-", "Move to group…", "-", "Archive", "Delete…"]);
+    const remove = opened.items[opened.items.length - 1];
+    assert.equal(remove.danger, true);
+    assert.equal(remove.icon, "trash");
+    await find(row(), (item) => item.type === "frame").props.onContextMenu({ x: 0, y: 0 });
+    assert.ok(!titles().includes("Delete…"), "a right-click without Option has no Delete…");
+    pick = "Delete…";
+    await find(row(), (item) => item.type === "frame").props.onContextMenu({ x: 0, y: 0, alt: true });
+    await flush();
+    assert.equal(asked.length, 1, "it asks first");
+    assert.ok(!row(), "and the session is gone");
+});
+
 test("the Unread group hides while it holds nothing, while searching and in the Archive view", async () => {
     const now = Date.now();
     const server = liveServer({

@@ -12,3 +12,14 @@
   Ungrouped (`expandTo` in `gui/actions.js`), and scrolls the session's row there into view through `reveal`, as the
   list scrolls to the session you open (`jumpToGroup`). The header's group button and the palette's **Move session to
   group…** still move a session from there.
+- **Delete… with Option** (2026-12-23): Option (Alt) held as a session's menu opens, by right-click or its ⋯ button,
+  adds **Delete…** right under **Archive**, with no separator between them (`sessionMenu`'s `alt`). The menu is built
+  as it opens, from the event's `alt`: the app fills it in for `onContextMenu` and for a `menuTrigger` button's
+  `onPress` (seen in Desktop 2.6.7), though the types don't say which events carry it. The user also asked for it to
+  show when Option is pressed while the menu is open; that can't be done. `Menu.OpenAsync` has no way to change a menu
+  once it shows, and the plugin sees no key while the menu has the keyboard (a frame's `keys` take no bare modifier
+  anyway).
+- **Deleting a running session stops it:** OpenCode 2.6.7's `Session.remove` interrupts the session and waits for it
+  to go idle, cancels its background jobs and closes its model connection before deleting it, then removes its
+  subagents the same way. Found in the server's bundle (`strings` on `Contents/Resources/opencode-cli`, search
+  `Session.remove`). So **Delete…** needs no stop of its own first.

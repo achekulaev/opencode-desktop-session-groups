@@ -811,7 +811,7 @@ function createSidebar(ctx, deps) {
         return [row.count > 0 ? countBadge(row.count, row.unread) : null];
     }
 
-    /** @param {string} key @param {string} label @param {() => void} open */
+    /** @param {string} key @param {string} label @param {(event?: UiEvent) => void} open */
     function menuButton(key, label, open) {
         return ui.iconButton({
             key: `${key}\nmenu`,
@@ -872,7 +872,8 @@ function createSidebar(ctx, deps) {
         const background = !asking && !working && server.background(id);
         const unread = server.unread(entry);
         const dim = entry.archived && !selected && !row.archiveView ? 0.5 : 1;
-        const lines = sessionMenu(server, entry, row.inUnread === true);
+        /** Its menu, built as it opens, to see whether Option (Alt) is held. @param {UiEvent} [event] */
+        const lines = (event) => sessionMenu(server, entry, row.inUnread === true, !!(event && event.alt));
         const label = "Session actions";
         const color = selected || unread || asking ? "text-chrome" : recency(entry.updated, now).color;
         // A session leaving the Unread group shows its title in italics (the user's experiment, 2026-12-23).
@@ -899,7 +900,7 @@ function createSidebar(ctx, deps) {
                     label: entry.title,
                     help: hint,
                     onPress: () => server.open(id),
-                    onContextMenu: (/** @type {UiEvent} */ event) => void openMenu(row.key, label, lines, pointAt(event)),
+                    onContextMenu: (/** @type {UiEvent} */ event) => void openMenu(row.key, label, lines(event), pointAt(event)),
                 },
                 selected ? SELECTED : {},
             ),
@@ -915,7 +916,7 @@ function createSidebar(ctx, deps) {
                 // choice, 2026-12-23).
                 hot && !row.inUnread && dragHandle(row, entry),
                 hot
-                    ? menuButton(row.key, label, () => void openMenu(row.key, label, lines, menuAt(row.key)))
+                    ? menuButton(row.key, label, (event) => void openMenu(row.key, label, lines(event), menuAt(row.key)))
                     : ui.text(age(entry.updated, now, App.Locale()), META, Object.assign(recency(entry.updated, now), { opacity: dim })),
                 // Right of the time, so it stays put as the menu button takes the time's place on hover.
                 row.until !== undefined && leavingWheel(server, entry, row.until),
@@ -1415,10 +1416,11 @@ function createSidebar(ctx, deps) {
     }
 
     /**
-     * A session's menu. Its copy in the Unread group jumps to its row in its group, where the others move it.
-     * @param {ServerActions} server @param {SessionEntry} entry @param {boolean} inUnread @returns {MenuLine[]}
+     * A session's menu. Its copy in the Unread group jumps to its row in its group, where the others move it. With
+     * `alt`, Option (Alt) held as it opens, a session that isn't archived has Delete… after Archive too.
+     * @param {ServerActions} server @param {SessionEntry} entry @param {boolean} inUnread @param {boolean} [alt] @returns {MenuLine[]}
      */
-    function sessionMenu(server, entry, inUnread) {
+    function sessionMenu(server, entry, inUnread, alt) {
         const id = entry.id;
         /** @type {MenuLine[]} */
         const lines = [
@@ -1437,7 +1439,10 @@ function createSidebar(ctx, deps) {
             lines.push({ title: "Restore from archive", icon: "outline-undo", run: () => void server.setArchived(id, false) }, "separator", remove);
         // Nothing to keep in a session that never ran, so there's no archiving it.
         else if (entry.empty) lines.push(remove);
-        else lines.push({ title: "Archive", icon: "archive", run: () => void server.setArchived(id, true) });
+        else {
+            lines.push({ title: "Archive", icon: "archive", run: () => void server.setArchived(id, true) });
+            if (alt) lines.push(remove);
+        }
         return lines;
     }
 

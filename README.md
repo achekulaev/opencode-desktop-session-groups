@@ -157,6 +157,9 @@ the section still lists that server's sessions in their groups, but it can't cre
   confirm. Sending a message in an archived session brings it back from the archive.
 - **Delete a new session:** a session you haven't sent anything in yet has **Delete** in its `⋯` menu instead of
   **Archive**. It deletes the session right away, with no confirmation, because there's nothing in it to lose.
+- **Delete any session:** hold Option (Alt) as you open a session's menu, by right-clicking it or with its `⋯` button,
+  and **Delete…** shows under **Archive**. It deletes the session with its messages and subagent sessions for good,
+  after you confirm. A running session stops first, with its subagents and background commands.
 - **Archive a group:** **Archive group** in a group's `⋯` menu archives the group, its subgroups and every session in
   them, and closes those sessions' tabs. It asks first when the group holds sessions that aren't archived yet, and it
   refuses while a session inside is running or waiting for your answer. The Archive view lists archived groups in their
