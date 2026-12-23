@@ -714,6 +714,14 @@ function createActions(world, services) {
                 draft.showUnread = !draft.showUnread;
             });
         },
+        /** How many minutes a session you read stays in the Unread group once you leave it. */
+        unreadGrace: () => prefs.get().unreadGrace,
+        /** @param {number} minutes One of `GRACE_MINUTES`. */
+        setUnreadGrace(minutes) {
+            prefs.update((draft) => {
+                draft.unreadGrace = minutes;
+            });
+        },
     };
 }
 

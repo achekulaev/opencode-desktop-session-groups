@@ -3,7 +3,7 @@
 
 const ui = require("@opencode/ui");
 const groups = require("./groups");
-const { UNGROUPED, UNREAD, HEIGHT } = require("./prefs");
+const { UNGROUPED, UNREAD, HEIGHT, GRACE_MINUTES } = require("./prefs");
 const { MAX_DEPTH } = require("./server");
 
 /** A row's height, as the app's own sidebar rows. */
@@ -69,8 +69,6 @@ const DOT = Object.freeze({ w: 7, h: 7, radius: 3.5 });
 const IDLE = Object.freeze({ w: 6, h: 6, radius: 3, fill: "text-faint", opacity: 0.35 });
 /** A dot's pulse while background work runs on after the agent is done: down to almost gone and back. */
 const PULSE = "blink:1.73:0.08";
-/** How long a session you read stays in the Unread group once you leave it. */
-const GRACE = 5 * MINUTE;
 /** The rank in the Unread group of a session that was unread when you opened it. */
 const UNREAD_RANK = 3;
 /**
@@ -168,7 +166,7 @@ function shimmer(content, props, color, still) {
  * @typedef {import("./actions").ServerActions} ServerActions
  * @typedef {import("./groups").SessionEntry} SessionEntry
  * @typedef {import("./groups").GroupNode} GroupNode
- * @typedef {{ title: string, icon?: IconName, detail?: string, danger?: boolean, enabled?: boolean, run: () => void }} MenuItem
+ * @typedef {{ title: string, icon?: IconName, detail?: string, danger?: boolean, enabled?: boolean, checked?: boolean, children?: MenuItem[], run?: () => void }} MenuItem
  * @typedef {MenuItem | "separator"} MenuLine
  */
 
@@ -230,12 +228,14 @@ function createSidebar(ctx, deps) {
     /** The Unread groups' sessions as they were last built, with their ranks, by session key. @type {Map<string, number>} */
     let lastUnread = new Map();
     /**
-     * Sessions you read there and left stay in the Unread group for `GRACE`, at the place they had, while nothing goes
-     * on in them: their rank, and when they leave, by session key. Opening one again starts its time over once you
-     * leave it again.
-     * @type {Map<string, { rank: number, until: number }>}
+     * Sessions you read there and left stay in the Unread group for the Unread grace period, at the place they had,
+     * while nothing goes on in them: their rank, and when you left them, by session key. Opening one again starts its
+     * time over once you leave it again.
+     * @type {Map<string, { rank: number, left: number }>}
      */
     const leaving = new Map();
+    /** The Unread grace period, in milliseconds: 0 when sessions leave the Unread group as you leave them. */
+    const grace = () => actions.unreadGrace() * MINUTE;
     /** Fires each second while sessions are leaving the Unread group, to drain their wheels. */
     const countdown = /** @type {ScriptSignal<[]>} */ (ctx.CreateSignal());
     /** @type {TaskHandle | undefined} */
@@ -280,7 +280,7 @@ function createSidebar(ctx, deps) {
         reveal = current ? sessionKey(current.server, current.id) : undefined;
         // The session kept in the Unread group while you read it stays a while once you leave it. Opening one that's
         // leaving keeps it again, and its time starts over when you leave it again.
-        if (kept && kept.key !== reveal) leaving.set(kept.key, { rank: kept.rank, until: Date.now() + GRACE });
+        if (kept && kept.key !== reveal && grace() > 0) leaving.set(kept.key, { rank: kept.rank, left: Date.now() });
         if (reveal !== undefined) leaving.delete(reveal);
         startCountdown();
         // Opening a session that was in the Unread group keeps it there. It may already be read by now, so this looks at
@@ -313,10 +313,10 @@ function createSidebar(ctx, deps) {
     /** Drains the wheels of the sessions leaving the Unread group, and takes out the ones whose time is up. */
     function countDown() {
         countdownTask = undefined;
-        const at = Date.now();
+        const at = Date.now() - grace();
         let gone = false;
         for (const [key, item] of Array.from(leaving))
-            if (item.until <= at) {
+            if (item.left <= at) {
                 leaving.delete(key);
                 gone = true;
             }
@@ -353,20 +353,21 @@ function createSidebar(ctx, deps) {
      * @param {{ anchorKey?: string, x?: number, y?: number }} where
      */
     async function openMenu(key, label, lines, where) {
-        /** @type {MenuEntry[]} */
-        const items = [];
         /** @type {Map<string, () => void>} */
         const runs = new Map();
-        lines.forEach((line, at) => {
-            if (line === "separator") return void items.push({ kind: "separator" });
-            const id = String(at);
-            runs.set(id, line.run);
+        /** An item's entry, and its submenu's, under ids that start with `id`. @param {MenuItem} line @param {string} id @returns {MenuEntry} */
+        const entry = (line, id) => {
+            if (line.run) runs.set(id, line.run);
             /** @type {MenuEntry} */
             const item = { id, title: line.title, icon: line.icon, danger: line.danger };
             if (line.detail) item.detail = line.detail;
             if (line.enabled === false) item.enabled = false;
-            items.push(item);
-        });
+            if (line.checked) item.checked = true;
+            if (line.children) item.children = line.children.map((child, at) => entry(child, `${id}.${at}`));
+            return item;
+        };
+        /** @type {MenuEntry[]} */
+        const items = lines.map((line, at) => (line === "separator" ? { kind: /** @type {const} */ ("separator") } : entry(line, String(at))));
         menuFor = key;
         hover.Fire();
         try {
@@ -511,16 +512,17 @@ function createSidebar(ctx, deps) {
          */
         const unreadList = [];
         const clock = Date.now();
+        const period = grace();
         if (actions.showUnread() && !archiveView && !searching)
             for (const entry of index.entries()) {
                 if (entry.archived) continue;
                 const key = sessionKey(server.key, entry.id);
                 const held = kept && kept.key === key ? kept.rank : undefined;
                 const left = held === undefined ? leaving.get(key) : undefined;
-                const going = left && left.until > clock ? left : undefined;
+                const going = left && left.left + period > clock ? left : undefined;
                 if (pending(entry)) unreadList.push({ entry, rank: unreadRank(entry) });
                 else if (held !== undefined) unreadList.push({ entry, rank: held });
-                else if (going) unreadList.push({ entry, rank: going.rank, until: going.until });
+                else if (going) unreadList.push({ entry, rank: going.rank, until: going.left + period });
             }
         unreadList.sort((a, b) => a.rank - b.rank || b.entry.updated - a.entry.updated);
 
@@ -962,7 +964,7 @@ function createSidebar(ctx, deps) {
                 helpSide: "right",
                 onPress: () => letGo(key),
             },
-            [ui.progressCircle(Object.assign({}, WHEEL, { percentage: Math.min(100, (left * 100) / GRACE) }))],
+            [ui.progressCircle(Object.assign({}, WHEEL, { percentage: Math.min(100, (left * 100) / Math.max(1, grace())) }))],
         );
     }
 
@@ -1104,6 +1106,8 @@ function createSidebar(ctx, deps) {
     /** The plugin's open folder icon. The list's rows find the plugin's own icons only by a name with its id. */
     const folderOpen = `${ctx.id}:folder-open`;
     const handleIcon = `${ctx.id}:drag-handle`;
+    /** Unread grace period's clock: the app has none. Desktop 2.6.7 draws no icon on an item with a submenu, though. */
+    const graceIcon = `${ctx.id}:clock`;
 
     /** A group's folder, open while it's expanded; on hover the expand chevron. @param {boolean} open @param {boolean} hot @param {IconName} [icon] */
     const toggle = (open, hot, icon) =>
@@ -1204,7 +1208,7 @@ function createSidebar(ctx, deps) {
         /** @type {ServerActions} */
         const server = row.server;
         const label = "Unread actions";
-        const lines = [unreadToggle()];
+        const lines = [unreadToggle(), graceItem()];
         const menu = () => void openMenu(row.key, label, lines, menuAt(row.key));
         return indent(
             row,
@@ -1544,6 +1548,24 @@ function createSidebar(ctx, deps) {
     }
 
     /**
+     * How long a session you read stays in the Unread group once you leave it, with a tick by the one picked, after
+     * Hide Unread.
+     * @returns {MenuItem}
+     */
+    function graceItem() {
+        const picked = actions.unreadGrace();
+        return {
+            title: "Unread grace period",
+            icon: graceIcon,
+            children: GRACE_MINUTES.map((minutes) => ({
+                title: minutes === 0 ? "None" : minutes === 1 ? "1 min" : `${minutes} mins`,
+                checked: minutes === picked,
+                run: () => actions.setUnreadGrace(minutes),
+            })),
+        };
+    }
+
+    /**
      * Update Session groups, while a newer version of the plugin is out for the server; grayed out while it installs.
      * @param {ServerActions} server @returns {MenuItem | undefined}
      */
@@ -1563,8 +1585,8 @@ function createSidebar(ctx, deps) {
         const update = own && updateItem(own);
         /** @type {MenuLine[]} */
         const lines = update ? [update, "separator"] : [];
-        return lines.concat([
-            unreadToggle(),
+        // The grace period shows only while the Unread group does (the user's choice, 2026-12-23).
+        return lines.concat(actions.showUnread() ? [unreadToggle(), graceItem()] : [unreadToggle()], [
             "separator",
             { title: "Refresh", icon: "refresh", enabled: !actions.refreshing(), run: () => actions.refresh() },
         ]);
@@ -1721,7 +1743,7 @@ function createSidebar(ctx, deps) {
             leaving.clear();
             kept = undefined;
             const at = Date.now();
-            for (const item of list) leaving.set(sessionKey(item.server, item.id), { rank: UNREAD_RANK, until: at - item.ago + GRACE });
+            for (const item of list) leaving.set(sessionKey(item.server, item.id), { rank: UNREAD_RANK, left: at - item.ago });
             startCountdown();
             notify();
         },

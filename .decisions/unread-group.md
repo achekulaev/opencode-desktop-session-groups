@@ -46,14 +46,21 @@ With Show Unread on (the `showUnread` pref, off by default), each server's tree 
   it's read, while you read it (`kept` in `gui/sidebar.js`). Otherwise its row would leave from under the pointer. The
   demo marks a session read before `CurrentChanged` fires, so the handler looks the session up in `lastUnread`, the
   group as it was last built, not in its state now.
-- **Then 5 more minutes** (2026-12-23, the user's choices): once you open another session, the one you read stays
-  `GRACE`, 5 minutes, at its place, while nothing goes on in it (`leaving` in `gui/sidebar.js`). Opening it again
-  starts that over when you leave it again. A session running or with background work stays for that, with no wheel.
-  **Mark as read** from the menu takes a session out at once, as the user chose: only leaving one starts the 5
-  minutes. That goes for a leaving session and the one you're reading too (`markRead` in `gui/sidebar.js`): at first
-  one marked unread and then read again stayed, kept or with its 5 minutes still running, and the user found that
+- **Then the grace period** (2026-12-23, the user's choices): once you open another session, the one you read stays
+  for the Unread grace period, at its place, while nothing goes on in it (`leaving` in `gui/sidebar.js`). Opening it
+  again starts that over when you leave it again. A session running or with background work stays for that, with no
+  wheel. **Mark as read** from the menu takes a session out at once, as the user chose: only leaving one starts the
+  grace period. That goes for a leaving session and the one you're reading too (`markRead` in `gui/sidebar.js`): at
+  first one marked unread and then read again stayed, kept or with its time still running, and the user found that
   wrong. It lets go once the session is read, as `rows()` keeps the session you're reading while it's in the group.
   They're kept in memory only: a reload of the plugin forgets them, which the user accepted.
+  - **Unread grace period** in the ⋮ menu and the Unread group's `⋯` menu, right after Hide Unread, opens a submenu:
+    15 mins, 5 mins, 1 min, None, with the app's tick (`checked`) by the one picked, as the user asked here. It's the
+    `unreadGrace` pref, in minutes, 5 by default (`GRACE_MINUTES` in `gui/prefs.js`). The ⋮ menu shows it only while
+    the Unread group shows. A leaving session keeps when you left it, not when it goes, so a new pick applies to the
+    sessions already leaving: None takes them out at once. With None nothing leaves late: a session goes as you leave
+    it, as before the grace period. Its icon is the plugin's own `gui/icons/clock.svg`, as the app has no clock, but
+    Desktop 2.6.7 draws no icon on an item with a submenu: see [Menu icons](menu-icons.md).
   - **The wheel:** right of the time, at the row's end, so it doesn't move as the `⋯` button takes the time's place on
     hover: the user found it jumpy left of the time, whose width varies. It's `ui.progressCircle` from 100 down to 0,
     redrawn each second by the `countdown` signal and the row's `rowVersions` entry, not by building the list again.

@@ -849,11 +849,18 @@ test("the toolbar's ⋮ button opens a menu with Refresh, in place of the Refres
     assert.ok(!("checked" in items[0]), "no tick");
     await open("Show Unread");
     items = await open();
-    assert.equal(items[0].title, "Hide Unread");
+    // While the Unread group shows, its grace period follows Hide Unread.
+    assert.deepEqual(
+        items.map((/** @type {any} */ item) => item.title || item.kind),
+        ["Hide Unread", "Unread grace period", "separator", "Refresh"],
+    );
     assert.equal(items[0].icon, "notifications");
     await open("Hide Unread");
     items = await open();
-    assert.equal(items[0].title, "Show Unread");
+    assert.deepEqual(
+        items.map((/** @type {any} */ item) => item.title || item.kind),
+        ["Show Unread", "separator", "Refresh"],
+    );
 });
 
 /** The Unread group's rows: its own, then its sessions'. @param {any[]} rows */
@@ -1055,7 +1062,10 @@ test("the Unread group's menu, from its ⋯ button or a right-click, hides it as
     assert.equal(opened[0].anchorKey, button.props.key);
     assert.deepEqual(
         opened[0].items.map((/** @type {any} */ item) => [item.title, item.icon]),
-        [["Hide Unread", "notifications"]],
+        [
+            ["Hide Unread", "notifications"],
+            ["Unread grace period", "session-groups:clock"],
+        ],
     );
     assert.equal(unreadRows(host.section().rows).length, 0, "it hides");
     // Shown again from the ⋮ menu, a right-click on it opens the same menu where the pointer is.
@@ -1252,6 +1262,93 @@ test("opening a leaving session again starts its time over, and its wheel lets i
     clock = start + 420000;
     await flush();
     assert.deepEqual(order(), before.filter((name) => name !== title), "and stays gone");
+});
+
+test("Unread grace period picks how long a session you read stays, with a tick by the one picked, and None takes it out as you leave it", async (t) => {
+    const start = Date.now();
+    let clock = start;
+    t.mock.method(Date, "now", () => clock);
+    /** The menu item the stand-in menu picks: an item, or an item in a submenu. @type {string[]} */
+    let pick = [];
+    /** @type {any} */
+    let opened;
+    const host = load({
+        demo: "unread",
+        services: {
+            Menu: {
+                OpenAsync: async (/** @type {any} */ spec) => {
+                    opened = spec;
+                    let items = spec.items;
+                    /** @type {any} */
+                    let item;
+                    for (const title of pick) {
+                        item = items.find((/** @type {any} */ entry) => entry.title === title);
+                        items = item ? item.children || [] : [];
+                    }
+                    return item ? item.id : null;
+                },
+            },
+        },
+    });
+    await flush();
+    /** Opens the ⋮ menu, picking `path`, and gives the grace period's submenu as it showed. @param {string[]} path */
+    const choose = async (...path) => {
+        pick = path;
+        await find(host.section().root, (item) => item.type === "iconButton" && item.props.key === "sg-more").props.onPress();
+        await flush();
+        const item = opened.items.find((/** @type {any} */ entry) => entry.title === "Unread grace period");
+        return item.children.map((/** @type {any} */ entry) => [entry.title, !!entry.checked]);
+    };
+    assert.deepEqual(await choose(), [
+        ["15 mins", false],
+        ["5 mins", true],
+        ["1 min", false],
+        ["None", false],
+    ]);
+    await choose("Unread grace period", "1 min");
+    assert.deepEqual((await choose()).filter(([, checked]) => checked), [["1 min", true]]);
+    const order = () => unreadRows(host.section().rows).map((row) => texts(row)[0]);
+    const copy = (/** @type {string} */ title) => unreadRows(host.section().rows).find((row) => texts(row)[0] === title);
+    const before = order();
+    const apple = "Add Apple Pay to checkout";
+    find(copy(apple), (item) => item.type === "frame").props.onPress();
+    pressRow(host, "Retry failed payment webhooks");
+    clock = start + 30000;
+    await flush();
+    const wheel = find(copy(apple), (item) => item.type === "progressCircle");
+    assert.equal(wheel.props.percentage, 50, "half of a minute");
+    clock = start + 60000;
+    await flush();
+    assert.ok(!copy(apple), "gone after a minute");
+    // Picking None takes a session that's leaving out at once, and the next one you leave goes as you leave it.
+    await choose("Unread grace period", "5 mins");
+    const ci = "Move CI to GitHub Actions";
+    find(copy(ci), (item) => item.type === "frame").props.onPress();
+    pressRow(host, "Retry failed payment webhooks");
+    await flush();
+    assert.ok(find(copy(ci), (item) => item.type === "progressCircle"));
+    await choose("Unread grace period", "None");
+    assert.ok(!copy(ci), "None takes it out at once");
+    // Marked unread again in its group, Apple Pay is back in the Unread group.
+    pick = ["Mark as unread"];
+    const { rows } = host.section();
+    const own = rows.find((row) => !row.props.key.startsWith("r\n") && texts(row)[0] === apple);
+    await find(own, (item) => item.type === "frame").props.onContextMenu({ x: 0, y: 0 });
+    await flush();
+    find(copy(apple), (item) => item.type === "frame").props.onPress();
+    await flush();
+    assert.ok(copy(apple), "kept while you read it");
+    pressRow(host, "Retry failed payment webhooks");
+    await flush();
+    assert.deepEqual(order(), before.filter((name) => name !== apple && name !== ci), "gone as you leave it");
+});
+
+test("the Unread grace period is saved, 5 minutes unless picked otherwise", () => {
+    const { normalize } = require("../gui/prefs.js");
+    assert.equal(normalize({}).unreadGrace, 5);
+    assert.equal(normalize({ unreadGrace: 15 }).unreadGrace, 15);
+    assert.equal(normalize({ unreadGrace: 0 }).unreadGrace, 0);
+    assert.equal(normalize({ unreadGrace: 7 }).unreadGrace, 5);
 });
 
 test("Mark as read takes a session out of the Unread group at once, the one leaving and the one you're reading too", async () => {

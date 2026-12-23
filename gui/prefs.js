@@ -10,6 +10,9 @@ const { UNGROUPED, UNREAD } = require("./groups");
  */
 const HEIGHT = Object.freeze({ initial: 360, min: 120, max: 1200, grow: 600 });
 
+/** How many minutes a session you read stays in the Unread group once you leave it, as Unread grace period offers. */
+const GRACE_MINUTES = Object.freeze([15, 5, 1, 0]);
+
 /**
  * @typedef {object} ServerPrefsValue
  * @property {string[]} collapsed Collapsed group paths, `UNGROUPED` for the Ungrouped section and `UNREAD` for the
@@ -24,6 +27,8 @@ const HEIGHT = Object.freeze({ initial: 360, min: 120, max: 1200, grow: 600 });
  * @property {boolean} showArchived The Archive view is open instead of the active list.
  * @property {boolean} showUnread The active list starts each server's groups with the Unread group: the sessions that
  *   run, are unread or wait for an answer.
+ * @property {number} unreadGrace How many minutes a session you read stays in the Unread group once you leave it, one
+ *   of `GRACE_MINUTES`. 0 takes it out as you leave it.
  * @property {Record<string, ServerPrefsValue>} servers Every other server's collapsed groups and unread marks, by key.
  * @property {string[]} collapsedServers Server sections shown collapsed, by key, while the section lists several.
  * @property {number} height The most the section's list takes, in points, before it scrolls.
@@ -39,6 +44,7 @@ const initialPrefs = () => ({
     unread: [],
     showArchived: false,
     showUnread: false,
+    unreadGrace: 5,
     servers: {},
     collapsedServers: [],
     height: HEIGHT.initial,
@@ -66,6 +72,7 @@ function normalize(value) {
         unread: strings(value.unread),
         showArchived: value.showArchived === true,
         showUnread: value.showUnread === true,
+        unreadGrace: GRACE_MINUTES.includes(value.unreadGrace) ? value.unreadGrace : base.unreadGrace,
         servers,
         collapsedServers: strings(value.collapsedServers),
         height: Math.min(HEIGHT.max, Math.max(HEIGHT.min, Math.round(height))),
@@ -171,4 +178,4 @@ function serverPrefs(prefs, key, builtin) {
     };
 }
 
-module.exports = { HEIGHT, UNGROUPED, UNREAD, initialPrefs, normalize, createStoredPrefs, createMemoryPrefs, serverPrefs };
+module.exports = { HEIGHT, GRACE_MINUTES, UNGROUPED, UNREAD, initialPrefs, normalize, createStoredPrefs, createMemoryPrefs, serverPrefs };
