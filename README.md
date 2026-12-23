@@ -71,7 +71,7 @@ OpenCode's Desktop plugin API is still experimental, so a later OpenCode release
 ## Install
 
 ```sh
-opencode plugin add opencode-desktop-session-groups
+opencode plugin add opencode-desktop-session-groups@latest
 ```
 
 This adds the plugin to your global `~/.config/opencode/opencode.json(c)`, which is where OpenCode Desktop reads its
@@ -79,7 +79,7 @@ plugins. You can also add it there yourself:
 
 ```jsonc
 {
-  "plugins": ["opencode-desktop-session-groups"],
+  "plugins": ["opencode-desktop-session-groups@latest"],
 }
 ```
 
@@ -87,11 +87,25 @@ Then restart OpenCode Desktop. It asks whether to enable the plugin; once you do
 in the left sidebar. If it isn't there, check **Settings › Extensions › Plugins**, which lists the plugin and can reload
 it.
 
-To update or remove it:
+### Updates
+
+With `@latest`, the plugin updates itself: OpenCode checks for a new version when it starts and once a day, installs it
+and reloads the plugin. OpenCode Desktop may then ask you to enable the plugin again.
+
+To update it right away, or to remove it:
 
 ```sh
-opencode plugin update opencode-desktop-session-groups
+opencode plugin update opencode-desktop-session-groups@latest
+opencode plugin remove opencode-desktop-session-groups@latest
+```
+
+These commands take the plugin's name as it's written in your `opencode.json(c)`. If you installed it without
+`@latest`, it stays on the version it installed until you run `opencode plugin update opencode-desktop-session-groups`.
+To have it update itself instead, add it again with `@latest`:
+
+```sh
 opencode plugin remove opencode-desktop-session-groups
+opencode plugin add opencode-desktop-session-groups@latest
 ```
 
 Each session's group is saved on the session itself, so removing and reinstalling the plugin keeps it.
@@ -103,7 +117,7 @@ keep groups, default folders and context there, and to give the agent its tools 
 on that server too. Run this on that machine:
 
 ```sh
-opencode plugin add opencode-desktop-session-groups
+opencode plugin add opencode-desktop-session-groups@latest
 ```
 
 The app loads the section only from its own server, so this adds no second section. Without the plugin on a server,
