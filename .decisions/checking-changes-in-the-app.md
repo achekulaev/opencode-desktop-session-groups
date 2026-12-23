@@ -28,5 +28,12 @@ not how the app draws them. Check anything the user will see in the app itself.
 - **Probes:** to find out how the app behaves, add a temporary row of test nodes, marked `// PROBE: temporary`, to
   the section. Put it inside the list too if list rows might behave differently, as they did for
   [icons](plugin-icons-in-list-rows.md). Remove every probe before committing: `grep -n PROBE gui/`.
+- **Pointer input:** the Swift tool `mouse` in the session's temp folder posts mouse events through the HID tap, at
+  global points: `mouse click <x> <y>`, `mouse rclick <x> <y>`, `mouse drag <x1> <y1> <x2> <y2>`. It moves the real
+  cursor, so ask the user to keep off the mouse. A window pixel in a capture is the window's origin from `winid` plus
+  half the pixel. Click and drag only probe rows, at the top of the list, from a capture taken just before: real rows
+  move as sessions run and finish. On 2026-12-23 a click meant for a probe folded one of the user's groups, and another
+  opened a session. Have a probe log its events in a row of its own text. If the tool is gone, write it again: about
+  40 lines of `CGEvent(mouseEventSource:mouseType:mouseCursorPosition:mouseButton:)` posted with `.cghidEventTap`.
 - **Tests:** when the app does something the stand-in host doesn't, change `test/host.cjs` to do it too, so the next
   test catches it. Check that a new test fails on the old code by stashing the fix.

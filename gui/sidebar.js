@@ -61,6 +61,8 @@ const COUNT = Object.freeze({ minW: 18, h: 18, px: 5, radius: 9, center: true, s
 /** A question mark or spinner in a count's place, in a box as tall as the count. */
 const COUNT_SLOT = Object.freeze({ w: COUNT.h, h: COUNT.h, center: true, shrink: false });
 const COUNT_TEXT = Object.freeze({ size: 11, lineHeight: 18, tabular: true, noWrap: true });
+const HANDLE = Object.freeze({ w: 16, h: 20, shrink: false, cursor: "grab", help: "Drag onto a group" });
+const HANDLE_BOX = Object.freeze({ w: 16, h: 20, center: true });
 const DOT = Object.freeze({ w: 7, h: 7, radius: 3.5 });
 const IDLE = Object.freeze({ w: 6, h: 6, radius: 3, fill: "text-faint", opacity: 0.35 });
 /** @param {UiIconButtonProps} props */
@@ -177,6 +179,10 @@ function createSidebar(ctx, deps) {
     let hovered;
     /** The row whose menu is open: it stays as hovered until the menu closes. @type {string | undefined} */
     let menuFor;
+    /** The row whose session is being dragged: it stays as hovered, so its handle stays under the drag. @type {string | undefined} */
+    let draggedRow;
+    /** @param {string} key */
+    const isHot = (key) => key === hovered || key === menuFor || key === draggedRow;
 
     /** The list's height while the user drags the line under it; undefined otherwise. @type {number | undefined} */
     let dragging;
@@ -266,6 +272,13 @@ function createSidebar(ctx, deps) {
         const next = entered ? key : hovered === key ? undefined : hovered;
         if (next === hovered) return;
         hovered = next;
+        hover.Fire();
+    }
+
+    /** @param {string | undefined} key */
+    function setDragged(key) {
+        if (key === draggedRow) return;
+        draggedRow = key;
         hover.Fire();
     }
 
@@ -766,16 +779,39 @@ function createSidebar(ctx, deps) {
                 ]),
                 title,
                 row.searching && ui.text(groups.basename(entry.directory), PROJECT, { opacity: dim }),
+                hot && dragHandle(row, entry),
                 hot
                     ? menuButton(row.key, label, () => void openMenu(row.key, label, lines, menuAt(row.key)))
                     : ui.text(age(entry.updated, now, App.Locale()), META, Object.assign(recency(entry.updated, now), { opacity: dim })),
             ]),
         );
-        const group = `sg\n${server.key}`;
-        const drag = ui.dragItem({ key: `${row.key}\ndrag`, group, data: id, label: entry.title, w: "full" }, [node]);
-        // In the Unread group a session can be dragged to a group, but nothing drops onto it: it isn't in a group there.
-        if (row.inUnread) return indent(row, ui.box({ grow: 1, minW: 0 }, [drag]));
-        return indent(row, ui.dropZone({ key: `${row.key}\ndrop`, group, grow: 1, minW: 0, onDrop: dropInto(server, entry.group) }, [drag]));
+        // Only groups take drops. The app draws a drop onto a row's top or bottom as a line between rows, which on a
+        // session's row looked like a place between sessions (the user's choice, 2026-12-23).
+        return indent(row, node);
+    }
+
+    /**
+     * What a hovered session is dragged by, beside its ⋯ button. The row itself can't be the drag item: the app starts
+     * no drag from a drag item with anything pressable in it, and a drag item passes no click through.
+     * @param {Row} row @param {SessionEntry} entry
+     */
+    function dragHandle(row, entry) {
+        return ui.dragItem(
+            Object.assign(
+                {
+                    key: `${row.key}\ndrag`,
+                    group: `sg\n${row.server.key}`,
+                    data: entry.id,
+                    label: entry.title,
+                    onDragStart: () => setDragged(row.key),
+                    onDragEnd: () => {
+                        if (draggedRow === row.key) setDragged(undefined);
+                    },
+                },
+                HANDLE,
+            ),
+            [ui.box(HANDLE_BOX, [ui.icon(handleIcon, { size: 16, color: "icon-weak" })])],
+        );
     }
 
     /** Shows or hides a session's subagents. @param {string} key @param {ServerActions} server @param {string} id */
@@ -835,6 +871,8 @@ function createSidebar(ctx, deps) {
     /** @param {ServerActions} server @param {string | undefined} group */
     function dropInto(server, group) {
         return (/** @type {UiEvent} */ event) => {
+            // The drop lets go of the dragged row: once the row has moved, its handle may not hear its drag end.
+            setDragged(undefined);
             const id = event.data;
             const entry = id ? server.data.index.get(id) : undefined;
             if (entry && entry.group !== group) void server.move(entry.id, group);
@@ -843,6 +881,7 @@ function createSidebar(ctx, deps) {
 
     /** The plugin's open folder icon. The list's rows find the plugin's own icons only by a name with its id. */
     const folderOpen = `${ctx.id}:folder-open`;
+    const handleIcon = `${ctx.id}:drag-handle`;
 
     /** A group's folder, open while it's expanded; on hover the expand chevron. @param {boolean} open @param {boolean} hot @param {IconName} [icon] */
     const toggle = (open, hot, icon) =>
@@ -1084,7 +1123,7 @@ function createSidebar(ctx, deps) {
 
     /** @param {Row} row */
     function renderRow(row) {
-        const hot = hovered === row.key || menuFor === row.key;
+        const hot = isHot(row.key);
         switch (row.kind) {
             case "session":
                 return sessionRow(row, hot);
@@ -1332,7 +1371,7 @@ function createSidebar(ctx, deps) {
                 reveal = undefined;
             }
         }
-        const versions = list.map((row) => (row.key === hovered || row.key === menuFor ? "hot" : ""));
+        const versions = list.map((row) => (isHot(row.key) ? "hot" : ""));
         // Each view is its own list in its own box. Switching swaps one for the other, fading the new one in at its
         // top, instead of one list animating rows out and in and changing its groups in place. The first draw doesn't
         // fade.

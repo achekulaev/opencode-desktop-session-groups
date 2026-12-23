@@ -109,6 +109,35 @@ test("a hovered row shows its menu button, and the menu runs what's picked", asy
     assert.equal(title.props.weight, "semibold");
 });
 
+test("a hovered session is dragged by its handle beside the menu button, which stays while it's dragged", async () => {
+    const host = load({ demo: "overview" });
+    await flush();
+    const title = "Retry failed payment webhooks";
+    const row = () => {
+        const { rows } = host.section();
+        return rows[lines(rows).findIndex((line) => line.startsWith(title))];
+    };
+    /** @param {boolean} entered */
+    const hover = (entered) => find(row(), (item) => item.type === "frame").props.onHover({ entered });
+    const handle = () => find(row(), (item) => item.type === "dragItem");
+    assert.ok(!handle(), "at rest the row shows its time, and no handle");
+    assert.ok(!find(row(), (item) => item.type === "dropZone"), "only groups take drops");
+    hover(true);
+    const hot = handle();
+    assert.equal(hot.props.label, title);
+    assert.equal(find(hot, (item) => item.type === "icon").content, "session-groups:drag-handle");
+    // The app starts no drag from a drag item with anything pressable in it, and a drag item passes no click through,
+    // so the handle holds nothing pressable and isn't around the row.
+    assert.ok(!find(hot, (item) => item.props && item.props.onPress), "nothing in the handle takes presses");
+    assert.ok(!find(hot, (item) => item.type === "frame"), "the row isn't in the handle");
+    // Once a drag starts, the row stays as hovered when the pointer leaves it, so the handle under the drag stays.
+    hot.props.onDragStart({ data: hot.props.data, group: hot.props.group });
+    hover(false);
+    assert.ok(handle());
+    handle().props.onDragEnd({ data: hot.props.data, group: hot.props.group, cancelled: true });
+    assert.ok(!handle());
+});
+
 test("a hovered group shows its menu button in place of its count, as a session does in place of its time", async () => {
     const host = load({ demo: "overview" });
     await flush();
@@ -234,14 +263,23 @@ test("the live sidebar loads sessions and groups, follows events and moves dropp
         const [band, copy] = [layer, layer.children[0]].map((box) => Number(box.props.loop.split(":")[2]) * box.props.w);
         assert.equal(band, -copy);
     }
-    // Dropping it on Empty moves it there.
+    // Dragged by its handle onto Empty, it moves there.
+    find(rows[explore], (item) => item.type === "frame").props.onHover({ entered: true });
+    const handle = find(host.section().rows[explore], (item) => item.type === "dragItem");
+    assert.equal(handle.props.data, "ses_2");
+    handle.props.onDragStart({ data: "ses_2", group: handle.props.group });
+    find(host.section().rows[explore], (item) => item.type === "frame").props.onHover({ entered: false });
     const empty = find(rows[0], (item) => item.type === "dropZone");
+    assert.equal(empty.props.group, handle.props.group);
     empty.props.onDrop({ data: "ses_2", placement: "inside" });
     await flush();
     const patch = server.requests.find((request) => request.method === "PATCH");
     assert.deepEqual(patch && patch.body, { metadata: { "session-groups": { group: "Empty" } } });
     shown = lines(host.section().rows);
     assert.ok(shown[1].startsWith("Explore"));
+    // The drop lets go of the dragged row, as its drag's end may not come once the row has moved: in its new place it
+    // isn't hovered.
+    assert.ok(!find(host.section().rows[1], (item) => item.type === "dragItem"));
 });
 
 test("a session's subagents are listed newest first, by when they last did something", async () => {
@@ -678,7 +716,7 @@ test("the Unread group sits on top with what runs, is unread or waits, which sta
     const hot = unreadRows(host.section().rows).find((row) => texts(row)[0] === "Fix rounding in invoice totals");
     assert.ok(!find(hot, (item) => item.props && item.props.label === "Show subagents"));
     assert.ok(find(hot, (item) => item.type === "loader"), "its spinner shows instead");
-    // Nothing drops onto them, as they're not in a group there, but they can be dragged to one.
+    // Nothing drops onto them, as onto no session's row, but they can be dragged to a group.
     assert.ok(!find(hot, (item) => item.type === "dropZone"));
     assert.ok(find(hot, (item) => item.type === "dragItem"));
 });

@@ -20,8 +20,8 @@ With Show Unread on (the `showUnread` pref, off by default), each server's tree 
 - **Its menu** (2026-12-22, the user changed this): it had none at first. Now a right-click, or the ⋯ button that
   takes the count's place on hover, as on other groups, opens a menu with **Hide Unread**, the same item as in the ⋮
   menu (`unreadToggle`).
-- **Its sessions:** the usual session row, with its menu, but no subagents and no chevron for them, and no drop zone,
-  as they're not in a group there. They can be dragged onto a group. Their row keys start with `r\n`, apart from the
+- **Its sessions:** the usual session row, with its menu and drag handle, but no subagents and no chevron for them.
+  They can be dragged onto a group. Their row keys start with `r\n`, apart from the
   same sessions' rows in their groups.
 - **The session you open stays:** a session you open while it's in the group stays there, at the place it had, once
   it's read, until you open another one (`kept` in `gui/sidebar.js`). Otherwise its row would leave from under the

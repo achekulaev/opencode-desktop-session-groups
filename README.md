@@ -19,7 +19,7 @@ projects, and keep finished work out of that list without losing it.
 ## What you get
 
 - **Groups and subgroups.** Make as many as you like, nest them with `/`, and collapse the ones you're not working
-  on. Drag a session onto a group to move it.
+  on. Drag a session onto a group by its `⠿` handle to move it.
 - **Status at a glance.** A spinner marks running sessions, and a dot marks sessions that finished since you last
   opened them, as in OpenCode's session list, with their titles bold. A session waiting for your answer to a question
   shows a question mark instead, with its title bold like an unread one. A collapsed group sums up what's inside it,
@@ -123,8 +123,9 @@ the section still lists that server's sessions in their groups, but it can't cre
 - **New session:** pick **New session** in a group's `⋯` menu, or in Ungrouped's. It starts in the group's default
   folder, with the model of the session you're in, or of the session you used last. Ungrouped sessions start in
   your home folder.
-- **Group a session:** drag it onto a group, pick **Move to group…** in its `⋯` menu, click the group button in the
-  session's header, or type `/group Work/Client` in the prompt. Drag it onto Ungrouped to take it out of its group.
+- **Group a session:** drag it onto a group by the `⠿` handle that shows beside its `⋯` button on hover, pick
+  **Move to group…** in its `⋯` menu, click the group button in the session's header, or type `/group Work/Client` in
+  the prompt. Drag it onto Ungrouped to take it out of its group.
 - **Archive:** **Archive** in a session's `⋯` menu takes it out of OpenCode's session list and your active groups, and
   keeps it in the Archive view, in its group. The archive button at the top of the section opens the Archive view:
   archived sessions and groups in their groups and subgroups, with only the groups that hold something archived, and
