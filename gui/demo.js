@@ -80,6 +80,8 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
     const behind = (id) => Array.from(jobs.values()).some((item) => item.line.includes(id));
     /** @type {Set<string>} */
     const expanded = new Set();
+    /** @type {Set<string>} */
+    const expandedInUnread = new Set();
     /** @param {string} title */
     const idFor = (title) => {
         const id = `demo_${++count.value}`;
@@ -233,13 +235,14 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
         childrenOf,
         /** @param {string} id @returns {boolean | undefined} */
         has: (id) => childrenOf(id).length > 0,
-        /** @param {string} id */
-        isExpanded: (id) => expanded.has(id),
+        /** @param {string} id @param {boolean} [inUnread] */
+        isExpanded: (id, inUnread) => (inUnread ? expandedInUnread : expanded).has(id),
         /** @param {string} _id */
         probe: async (_id) => {},
-        /** @param {string} id */
-        toggle(id) {
-            if (!expanded.delete(id)) expanded.add(id);
+        /** @param {string} id @param {boolean} [inUnread] */
+        toggle(id, inUnread) {
+            const set = inUnread ? expandedInUnread : expanded;
+            if (!set.delete(id)) set.add(id);
             notify();
         },
         /** @param {string} _id */

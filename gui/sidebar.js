@@ -466,17 +466,21 @@ function createSidebar(ctx, deps) {
 
         /**
          * What lists under a session: while it's expanded, its background jobs, then its subagents, each newest first.
-         * Collapsed, only the subagents on the way to the current one or to a search match.
-         * @param {Row[]} rows @param {string} parent @param {number} depth
+         * Collapsed, only the subagents on the way to the current one or to a search match. Under a session's copy in
+         * the Unread group, `inUnread`, it follows that copy's own expanding, and nothing shows while it's collapsed.
+         * @param {Row[]} rows @param {string} parent @param {number} depth @param {boolean} [inUnread]
          */
-        function pushSubagents(rows, parent, depth) {
-            const open = subagents.isExpanded(parent);
-            if (open) for (const job of server.jobsOf(parent)) rows.push({ key: `j\n${sessionKey(server.key, job.id)}`, height: ROW, kind: "job", server, job, depth });
+        function pushSubagents(rows, parent, depth, inUnread) {
+            const open = subagents.isExpanded(parent, inUnread);
+            const prefix = inUnread ? "r\n" : "";
+            if (open)
+                for (const job of server.jobsOf(parent))
+                    rows.push({ key: `${prefix}j\n${sessionKey(server.key, job.id)}`, height: ROW, kind: "job", server, job, depth });
             const all = subagents.childrenOf(parent);
-            const shown = open ? all : all.filter((entry) => pinned.has(entry.id));
+            const shown = open ? all : inUnread ? [] : all.filter((entry) => pinned.has(entry.id));
             for (const entry of shown) {
-                rows.push({ key: sessionKey(server.key, entry.id), height: ROW, kind: "subagent", server, entry, depth, here });
-                pushSubagents(rows, entry.id, depth + 1);
+                rows.push({ key: `${prefix}${sessionKey(server.key, entry.id)}`, height: ROW, kind: "subagent", server, entry, depth, here, inUnread });
+                pushSubagents(rows, entry.id, depth + 1, inUnread);
             }
         }
 
@@ -535,7 +539,8 @@ function createSidebar(ctx, deps) {
 
         /**
          * The Unread group, on top of the server's groups while it holds something. Its sessions show in their own
-         * groups too, without their subagents here, and its count always shows: nothing sweeps or spins in its place.
+         * groups too. Each copy here expands on its own, and shows no subagents while it's collapsed. Its count always
+         * shows: nothing sweeps or spins in its place.
          * @param {Row[]} rows
          */
         function pushUnread(rows) {
@@ -552,8 +557,10 @@ function createSidebar(ctx, deps) {
                 unread: !open && unreadList.some(({ entry }) => shownUnread(entry)),
             });
             if (!open) return;
-            for (const { entry } of unreadList)
+            for (const { entry } of unreadList) {
                 rows.push({ key: `r\n${sessionKey(server.key, entry.id)}`, height: ROW, kind: "session", server, entry, depth: 1, here, inUnread: true });
+                pushSubagents(rows, entry.id, 2, true);
+            }
         }
 
         /** @param {Row[]} rows */
@@ -782,7 +789,6 @@ function createSidebar(ctx, deps) {
         // Background work, such as a shell command, runs on after the agent is done: its title sweeps, its dot pulses.
         const background = !asking && !working && server.background(id);
         const unread = server.unread(entry);
-        const subagents = server.data.subagents;
         const dim = entry.archived && !selected && !row.archiveView ? 0.5 : 1;
         const lines = sessionMenu(server, entry);
         const label = "Session actions";
@@ -814,8 +820,8 @@ function createSidebar(ctx, deps) {
             ),
             compact([
                 ui.box(SLOT, { opacity: dim }, [
-                    hot && expandable(server, id) && !row.inUnread
-                        ? expandButton(row.key, server, id)
+                    hot && expandable(server, id)
+                        ? expandButton(row.key, server, id, row.inUnread)
                         : statusMark({ asking, working, background, unread, failed: entry.failed }),
                 ]),
                 title,
@@ -858,9 +864,13 @@ function createSidebar(ctx, deps) {
     /** It has background jobs or subagents to list under it. @param {ServerActions} server @param {string} id */
     const expandable = (server, id) => server.jobsOf(id).length > 0 || !!server.data.subagents.has(id);
 
-    /** Shows or hides a session's background jobs and subagents. @param {string} key @param {ServerActions} server @param {string} id */
-    function expandButton(key, server, id) {
-        const open = server.data.subagents.isExpanded(id);
+    /**
+     * Shows or hides a session's background jobs and subagents, under its row in its group or, with `inUnread`, in the
+     * Unread group.
+     * @param {string} key @param {ServerActions} server @param {string} id @param {boolean} [inUnread]
+     */
+    function expandButton(key, server, id, inUnread) {
+        const open = server.data.subagents.isExpanded(id, inUnread);
         const jobs = server.jobsOf(id).length > 0;
         const what = server.data.subagents.has(id) ? (jobs ? "background work and subagents" : "subagents") : "background work";
         return ui.box(
@@ -873,7 +883,7 @@ function createSidebar(ctx, deps) {
                 hover: "surface-hover",
                 role: "button",
                 label: `${open ? "Hide" : "Show"} ${what}`,
-                onPress: () => server.data.subagents.toggle(id),
+                onPress: () => server.data.subagents.toggle(id, inUnread),
             },
             [chevron(open)],
         );
@@ -910,7 +920,7 @@ function createSidebar(ctx, deps) {
                 ),
                 [
                     ui.box(SLOT, [
-                        hot && expandable(server, id) ? expandButton(row.key, server, id) : statusMark({ asking, working, background }),
+                        hot && expandable(server, id) ? expandButton(row.key, server, id, row.inUnread) : statusMark({ asking, working, background }),
                     ]),
                     title,
                     ui.text(age(entry.updated, now, App.Locale()), META, recency(entry.updated, now)),

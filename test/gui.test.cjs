@@ -859,16 +859,51 @@ test("the Unread group sits on top with what runs, is unread or waits, which sta
     // They show in their own groups too, and read sessions don't show in Unread.
     assert.equal(shown.filter((line) => line.startsWith("Fix rounding in invoice totals")).length, 2);
     assert.ok(!unread.includes("Weekly dependency updates"));
-    // No subagents under them there, nor a chevron to show them.
+    // No subagents under them there, even the ones their group's copies show, until their own chevron shows them.
     assert.ok(!unread.includes("Run the checkout tests"));
     const fix = unreadRows(rows).find((row) => texts(row)[0] === "Fix rounding in invoice totals");
     find(fix, (item) => item.type === "frame").props.onHover({ entered: true });
     const hot = unreadRows(host.section().rows).find((row) => texts(row)[0] === "Fix rounding in invoice totals");
-    assert.ok(!find(hot, (item) => item.props && item.props.label === "Show subagents"));
-    assert.ok(find(hot, (item) => item.type === "loader"), "its spinner shows instead");
     // Nothing drops onto them, as onto no session's row, but they can be dragged to a group.
     assert.ok(!find(hot, (item) => item.type === "dropZone"));
     assert.ok(find(hot, (item) => item.type === "dragItem"));
+});
+
+test("a session in the Unread group shows its subagents on its own, apart from its copy in its group", async () => {
+    const host = load({ demo: "unread" });
+    await flush();
+    /** Each title the Unread group shows, and each title the rest of the list does. */
+    const split = () => {
+        const rows = host.section().rows;
+        const inUnread = new Set(unreadRows(rows));
+        return {
+            unread: unreadRows(rows).map((row) => texts(row)[0]),
+            rest: rows.filter((row) => !inUnread.has(row)).map((row) => texts(row)[0]),
+        };
+    };
+    /** Hovers the Unread group's row titled `title` and presses its chevron. @param {string} title @param {string} label */
+    const expand = (title, label) => {
+        const row = () => unreadRows(host.section().rows).find((item) => texts(item)[0] === title);
+        find(row(), (item) => item.type === "frame").props.onHover({ entered: true });
+        const chevron = find(row(), (item) => item.props && String(item.props.key).endsWith("\nexpand"));
+        assert.equal(chevron.props.label, label);
+        chevron.props.onPress();
+    };
+    expand("Fix rounding in invoice totals", "Show subagents");
+    let { unread, rest } = split();
+    const at = unread.indexOf("Fix rounding in invoice totals");
+    assert.deepEqual(unread.slice(at + 1, at + 3), ["Run the checkout tests", "Find where totals are rounded"]);
+    assert.ok(!rest.includes("Run the checkout tests"), "its copy in its group stays collapsed");
+    // A subagent there expands on its own too.
+    expand("Run the checkout tests", "Show subagents");
+    ({ unread, rest } = split());
+    assert.ok(unread.includes("Bisect the flaky tax test"));
+    assert.ok(!rest.includes("Bisect the flaky tax test"));
+    // A session with background work shows it there first.
+    expand("Release quickparse 1.0", "Show background work and subagents");
+    ({ unread } = split());
+    const release = unread.indexOf("Release quickparse 1.0");
+    assert.deepEqual(unread.slice(release + 1, release + 3), ["release-banner.png", "pnpm test --watch"]);
 });
 
 test("the Unread group shows its count with no sweep, spinner or question mark in its place, and its menu on hover", async () => {

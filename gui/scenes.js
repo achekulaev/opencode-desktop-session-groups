@@ -173,7 +173,7 @@ const world = {
             state: "running",
             jobs: [
                 { kind: "shell", title: "pnpm test --watch", ago: "4m" },
-                { kind: "image", title: "docs/img/release-banner.png", ago: "1m" },
+                { kind: "image", title: "release-banner.png", ago: "1m" },
             ],
             subagents: [
                 { title: "Draft the changelog", ago: "6m" },

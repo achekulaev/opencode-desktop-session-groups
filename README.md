@@ -151,8 +151,9 @@ the section still lists that server's sessions in their groups, but it can't cre
 - **The Unread group:** **Show Unread** in the ⋮ menu at the top of the section puts an Unread group above each
   server's groups, and **Hide Unread**, there or in the Unread group's own `⋯` menu, takes it away. It lists sessions waiting for your answer first, then running
   ones, then ones with background work still running, then unread ones, each newest first, and hides while there are none. A session you open from it stays there,
-  where it was, until you open another one, so its row doesn't move from under the pointer. Its sessions show without
-  their subagents, and you can drag them onto a group. It doesn't show while you search, or in the Archive view.
+  where it was, until you open another one, so its row doesn't move from under the pointer. Its sessions' chevrons show
+  their background work and subagents there, apart from their copies in their groups, and you can drag them onto a
+  group. It doesn't show while you search, or in the Archive view.
 - **Refresh:** **Refresh** in the ⋮ menu loads every server's sessions and groups again.
 - **Edit or delete a group:** use the group's `⋯` menu to rename it, change its default folder or context, add a
   subgroup, archive it or delete it. Deleting a group moves its sessions to the parent group, or to Ungrouped. It never deletes sessions.

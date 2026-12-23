@@ -225,6 +225,8 @@ function createServer(env, key) {
     const loadedSubagents = new Set();
     /** Sessions whose subagents show, in memory only. @type {Set<string>} */
     const expanded = new Set();
+    /** The same for the copies of sessions in the Unread group, which expand on their own. @type {Set<string>} */
+    const expandedInUnread = new Set();
     /** @type {Set<string>} */
     const probing = new Set();
     /** @type {Map<string, Promise<SubagentEntry | undefined>>} */
@@ -295,6 +297,7 @@ function createServer(env, key) {
         hasSubagents.delete(id);
         loadedSubagents.delete(id);
         expanded.delete(id);
+        expandedInUnread.delete(id);
         const parentID = entry && entry.parentID;
         if (parentID && loadedSubagents.has(parentID)) {
             let any = false;
@@ -405,14 +408,19 @@ function createServer(env, key) {
         childrenOf: (id) => byParent().get(id) || [],
         /** The session started at least one subagent; undefined until that's known. @param {string} id */
         has: (id) => hasSubagents.get(id),
-        /** @param {string} id */
-        isExpanded: (id) => expanded.has(id),
+        /** The session's subagents show, in its group or, with `inUnread`, in the Unread group. @param {string} id @param {boolean} [inUnread] */
+        isExpanded: (id, inUnread) => (inUnread ? expandedInUnread : expanded).has(id),
         probe,
-        /** Shows or hides the session's subagents, loading them as it expands. @param {string} id */
-        toggle(id) {
-            if (expanded.has(id)) expanded.delete(id);
+        /**
+         * Shows or hides the session's subagents, in its group or, with `inUnread`, in the Unread group, loading them as
+         * it expands.
+         * @param {string} id @param {boolean} [inUnread]
+         */
+        toggle(id, inUnread) {
+            const set = inUnread ? expandedInUnread : expanded;
+            if (set.has(id)) set.delete(id);
             else {
-                expanded.add(id);
+                set.add(id);
                 task.spawn(loadSubagents, id);
             }
             subChanged();
@@ -421,7 +429,7 @@ function createServer(env, key) {
         search: searchSubagents,
         /** Loads the subagents of every expanded session again. */
         refresh() {
-            for (const id of expanded) task.spawn(loadSubagents, id);
+            for (const id of new Set([...expanded, ...expandedInUnread])) task.spawn(loadSubagents, id);
         },
     };
 
@@ -735,7 +743,7 @@ function createServer(env, key) {
             case "session.created":
                 if (data.parentID) {
                     hasSubagents.set(data.parentID, true);
-                    if (loadedSubagents.has(data.parentID) || expanded.has(data.parentID)) {
+                    if (loadedSubagents.has(data.parentID) || expanded.has(data.parentID) || expandedInUnread.has(data.parentID)) {
                         const now = Date.now();
                         subById.set(id, {
                             id,

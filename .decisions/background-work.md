@@ -31,9 +31,9 @@ runs in its background: the pulse is only for sessions that would otherwise look
   off. The server lists only jobs still running, so a finished job's row goes.
 - **Icon names:** the app's icon names aren't listed anywhere readable. `strings -a` (plain `strings` skips the
   section they're in) on the app's binary shows them packed together, each followed by its SVG paths, such as
-  `code-slash<path` and `outline-video<path`. On 2026-12-23 the user checked a shell command's row, with `terminal`, in
-  the app. `circle-xmark`, `code-slash`, `photo` and `outline-video` come from that list and weren't seen drawn: an
-  icon the app can't find draws its default icon, so check them when those rows first show.
+  `code-slash<path` and `outline-video<path`. On 2026-12-23 the user saw `terminal` on a shell command's row and
+  `circle-xmark` on **Stop command** draw in the app. `code-slash`, `photo` and `outline-video` come from that list and
+  weren't seen drawn: an icon the app can't find draws its default icon, so check them when those rows first show.
 - **From the shell:** `curl` gets 401 from the app's server. The app's own CLI signs in for you:
   `"~/Library/Application Support/rune-opencode.stable/cli/<version>/opencode-cli" api GET "/api/experimental/job?status=running"`.
 
