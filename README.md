@@ -92,7 +92,12 @@ it.
 With `@latest`, the plugin updates itself: OpenCode checks for a new version when it starts and once a day, installs it
 and reloads the plugin. OpenCode Desktop may then ask you to enable the plugin again.
 
-To update it right away, or to remove it:
+The section also looks for a new version every few hours. When one is out, a blue dot shows on its **⋮** button, and
+**Update Session groups** at the top of its menu installs it. Opening the menu takes the dot away until the next
+version. Once the update is in, **What's new** shows the changes. For another server, the item is in that server's ⋯
+menu.
+
+To update it from the terminal, or to remove it:
 
 ```sh
 opencode plugin update opencode-desktop-session-groups@latest

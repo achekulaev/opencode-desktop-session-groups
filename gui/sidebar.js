@@ -31,6 +31,8 @@ const SEARCH_KEY = "sg-search";
 const MORE_KEY = "sg-more";
 /** The Unread group's icon, also on Show Unread in the ⋮ menu. */
 const UNREAD_ICON = "notifications";
+/** Update Session groups, in the ⋮ menu and a server's menu. */
+const UPDATE_ICON = "arrow-down-to-line";
 /** Keys the Archive view folds its groups and servers with start with this, apart from the active list's. */
 const ARCHIVE_KEY = "\u0000archive";
 
@@ -148,7 +150,7 @@ function shimmer(content, props, color, still) {
  * @typedef {import("./actions").ServerActions} ServerActions
  * @typedef {import("./groups").SessionEntry} SessionEntry
  * @typedef {import("./groups").GroupNode} GroupNode
- * @typedef {{ title: string, icon?: IconName, danger?: boolean, enabled?: boolean, run: () => void }} MenuItem
+ * @typedef {{ title: string, icon?: IconName, detail?: string, danger?: boolean, enabled?: boolean, run: () => void }} MenuItem
  * @typedef {MenuItem | "separator"} MenuLine
  */
 
@@ -302,6 +304,7 @@ function createSidebar(ctx, deps) {
             runs.set(id, line.run);
             /** @type {MenuEntry} */
             const item = { id, title: line.title, icon: line.icon, danger: line.danger };
+            if (line.detail) item.detail = line.detail;
             if (line.enabled === false) item.enabled = false;
             items.push(item);
         });
@@ -1141,11 +1144,14 @@ function createSidebar(ctx, deps) {
                   { title: "New session", icon: "new-session", run: () => void server.newSession(undefined) },
                   { title: "New group…", icon: "folder-add-left", run: () => void server.newGroup() },
               ];
+        const update = updateItem(server);
+        if (update) lines.push(...(lines.length > 0 ? /** @type {MenuLine[]} */ (["separator", update]) : [update]));
         const menu = lines.length > 0 ? () => void openMenu(row.key, label, lines, menuAt(row.key)) : undefined;
         const connected = server.data.connected();
         const hint = [server.name()];
         if (!connected) hint.push("Not connected");
         else if (server.data.settings.missing()) hint.push("The plugin isn't installed on this server");
+        if (update) hint.push("A new version of Session groups is out: update it from this server's menu");
         const home = server.home();
         if (home) hint.push(`Ungrouped sessions start in ${home}`);
         return indent(
@@ -1395,15 +1401,33 @@ function createSidebar(ctx, deps) {
                 pressed: archived,
                 onPress: () => actions.toggleArchived(),
             }),
+            moreButton(),
+        ]);
+    }
+
+    /**
+     * The ⋮ button. While a newer version of the plugin is out and the menu hasn't shown it yet, the unread dot sits on
+     * its corner; opening the menu takes it away.
+     */
+    function moreButton() {
+        const unseen = actions.updateUnseen();
+        const hint = unseen ? "More: a new version of Session groups is out" : "More";
+        return ui.box({ key: "sg-more-box", shrink: false }, compact([
             tool({
                 key: MORE_KEY,
                 icon: "dots-vertical",
-                label: "More",
-                help: "More",
+                label: hint,
+                help: hint,
                 menuTrigger: true,
-                onPress: () => void openMenu(MORE_KEY, "More", moreMenu(), { anchorKey: MORE_KEY }),
+                onPress: () => {
+                    // Its items are read now, before the dot goes and the toolbar draws again.
+                    const lines = moreMenu();
+                    actions.seeUpdate();
+                    void openMenu(MORE_KEY, "More", lines, { anchorKey: MORE_KEY });
+                },
             }),
-        ]);
+            unseen && ui.box(DOT, { key: "sg-more-dot", pin: { top: 2, right: 2 }, fill: "accent", role: "img", label: "A new version is out" }),
+        ]));
     }
 
     /** Shows or hides the Unread group, in the ⋮ menu and the Unread group's own. @returns {MenuItem} */
@@ -1411,13 +1435,31 @@ function createSidebar(ctx, deps) {
         return { title: actions.showUnread() ? "Hide Unread" : "Show Unread", icon: UNREAD_ICON, run: () => actions.toggleUnread() };
     }
 
-    /** The toolbar's ⋮ menu. @returns {MenuLine[]} */
+    /**
+     * Update Session groups, while a newer version of the plugin is out for the server; grayed out while it installs.
+     * @param {ServerActions} server @returns {MenuItem | undefined}
+     */
+    function updateItem(server) {
+        const status = server.pluginUpdate();
+        if (!status) return undefined;
+        if (status.updating) return { title: "Updating Session groups…", icon: UPDATE_ICON, enabled: false, run: () => {} };
+        return Object.assign(
+            { title: "Update Session groups", icon: /** @type {IconName} */ (UPDATE_ICON), run: () => void server.updatePlugin() },
+            status.latest ? { detail: status.latest } : {},
+        );
+    }
+
+    /** The toolbar's ⋮ menu, with Update Session groups on top while a newer version is out for the app's own server. @returns {MenuLine[]} */
     function moreMenu() {
-        return [
+        const own = actions.own();
+        const update = own && updateItem(own);
+        /** @type {MenuLine[]} */
+        const lines = update ? [update, "separator"] : [];
+        return lines.concat([
             unreadToggle(),
             "separator",
             { title: "Refresh", icon: "refresh", enabled: !actions.refreshing(), run: () => actions.refresh() },
-        ];
+        ]);
     }
 
     /**

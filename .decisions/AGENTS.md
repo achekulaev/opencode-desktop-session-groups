@@ -25,6 +25,7 @@ one way and not another. Read this index when a session starts, then only the de
 | [Rows push the line no further than 600 points](line-push-limit.md) | Changing how far rows push the line under the list, or the list doesn't scroll |
 | [Publishing to npm](publishing-to-npm.md) | Bumping the version, tagging or publishing |
 | [Install with @latest](install-with-latest.md) | Changing the install or update steps, or publishing a version that needs a newer Desktop |
+| [Updates from the section](plugin-updates.md) | Changing the ⋮ button's dot, Update Session groups, how updates are found, or the server part's `latest` |
 | [The README's screenshot](readme-screenshot.md) | Taking or replacing a screenshot of the section |
 
 ## Writing one

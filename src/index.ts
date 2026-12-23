@@ -28,6 +28,9 @@ import { SessionGroups, type GroupDefinition } from "./rpc"
 
 const PAGE_SIZE = 200
 const STORAGE_KEY = "groups"
+const PACKAGE = "opencode-desktop-session-groups"
+/** How long the newest version npm reported is kept, in milliseconds. */
+const LATEST_FOR = 60 * 60 * 1000
 
 type Context = Parameters<Parameters<typeof Plugin.define>[0]["setup"]>[0]
 
@@ -45,6 +48,7 @@ export default Plugin.define({
   async setup(ctx) {
     const home = homedir()
     const store = createDefinitions(ctx)
+    const latest = createLatest()
 
     void migrateLegacyGroups(ctx).catch((error: unknown) => console.error("session-groups: migration failed", error))
 
@@ -133,6 +137,12 @@ export default Plugin.define({
           restore: restore.flatMap((path) => normalizePath(path) ?? []),
         })
         return {}
+      },
+      // The sidebar names the newer version in Update Session groups. It can't reach npm itself without asking the
+      // user for network access.
+      latest: async () => {
+        const version = await latest()
+        return version ? { version } : {}
       },
     })
 
@@ -495,6 +505,22 @@ function createDefinitions(ctx: Context) {
 
 const toList = (definitions: Definitions): GroupDefinition[] =>
   Object.entries(definitions).map(([path, settings]) => ({ path, ...settings }))
+
+/** The newest version of the plugin on npm, kept for an hour; the last one known while npm can't be reached. */
+function createLatest() {
+  let kept: { at: number; version: string } | undefined
+  return async (): Promise<string | undefined> => {
+    if (kept && Date.now() - kept.at < LATEST_FOR) return kept.version
+    try {
+      const res = await fetch(`https://registry.npmjs.org/-/package/${PACKAGE}/dist-tags`, { signal: AbortSignal.timeout(10_000) })
+      const tags = res.ok ? ((await res.json()) as { latest?: unknown }) : {}
+      if (typeof tags.latest === "string") kept = { at: Date.now(), version: tags.latest }
+    } catch {
+      // npm is out of reach; the sidebar just names no version.
+    }
+    return kept?.version
+  }
+}
 
 const contextsOf = (definitions: Definitions) =>
   new Map(Object.entries(definitions).flatMap(([path, settings]) => (settings.context ? [[path, settings.context]] : [])))

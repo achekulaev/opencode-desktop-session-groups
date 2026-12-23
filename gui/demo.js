@@ -4,8 +4,36 @@
 const groups = require("./groups");
 const { initialPrefs, createMemoryPrefs, serverPrefs, UNGROUPED } = require("./prefs");
 const { scenes, agoMs } = require("./scenes");
+const { PACKAGE } = require("./updates");
 
 const HOUR = 3600000;
+/** The version of the plugin the made-up servers run. */
+const DEMO_VERSION = "1.2.0";
+
+/**
+ * The plugin on a made-up server: with a newer version out when the scene says so. Updating it only waits a moment.
+ * @param {string | undefined} latest
+ * @param {() => void} notify
+ */
+function createDemoPlugin(latest, notify) {
+    /** @type {import("./updates").PluginStatus | undefined} */
+    let status = latest ? { target: `${PACKAGE}@latest`, version: DEMO_VERSION, outdated: true, updating: false, latest } : undefined;
+    return {
+        status: () => status,
+        loaded: () => true,
+        check: async () => {},
+        async update() {
+            const current = status;
+            if (!current) return undefined;
+            status = Object.assign({}, current, { updating: true });
+            notify();
+            await task.wait(2);
+            status = Object.assign({}, current, { version: current.latest, outdated: false, updating: false, latest: undefined });
+            notify();
+            return status.version;
+        },
+    };
+}
 
 /**
  * @typedef {import("./scenes").Scene} Scene
@@ -298,6 +326,7 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
         index,
         subagents,
         settings,
+        plugin: createDemoPlugin(plugin && connected ? spec.update : undefined, notify),
         writer,
         /** @param {string} id */
         working: (id) => connected && running.has(id),

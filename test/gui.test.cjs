@@ -178,8 +178,13 @@ test("unread and waiting titles are bold, others aren't", async () => {
 /** A server's answer. @param {any} json */
 const ok = (json) => ({ ok: true, status: 200, json, text: JSON.stringify(json) });
 
-/** @param {Record<string, any>} [extra] More sessions, by id. */
-function liveServer(extra = {}) {
+/**
+ * The plugin as the stand-in server installed it. `latest` is the newest version npm has; updating installs it.
+ * @typedef {{ target?: string, version?: string, latest?: string, local?: boolean, fail?: string }} PluginInstall
+ */
+
+/** @param {Record<string, any>} [extra] More sessions, by id. @param {{ plugin?: PluginInstall }} [options] */
+function liveServer(extra = {}, options = {}) {
     const now = Date.now();
     /** @type {Record<string, any>} */
     const sessions = Object.assign({
@@ -205,11 +210,27 @@ function liveServer(extra = {}) {
     const jobs = [];
     /** @type {Record<string, ReturnType<typeof signal>>} */
     const events = {};
+    const plugin = options.plugin;
+    /** The plugin's entry in the server's list; `checked` once the server asked npm. @param {boolean} checked */
+    const pluginEntry = (checked) => {
+        if (!plugin) return [];
+        if (plugin.local) return [{ id: "session-groups", source: { type: "local", path: "/Users/me/plugins/session-groups" }, features: {}, state: { status: "active" } }];
+        const outdated = checked && plugin.latest !== undefined && plugin.latest !== plugin.version;
+        const source = Object.assign({ type: "package", target: plugin.target, version: plugin.version }, outdated ? { outdated: true } : {});
+        return [{ id: "session-groups", source, features: { server: true, gui: true }, state: { status: "active" } }];
+    };
     const Server = {
         EncodeUri: encodeURIComponent,
         OnEvent: (/** @type {string} */ prefix) => (events[prefix] = events[prefix] || signal()),
         RequestAsync: async (/** @type {string} */ method, /** @type {string} */ path, /** @type {any} */ body) => {
             requests.push({ method, path, body });
+            if (path === "/api/plugin" && plugin) return ok({ data: pluginEntry(false) });
+            if (path === "/api/plugin/check" && plugin) return ok({ data: pluginEntry(true) });
+            if (path === "/api/plugin/update" && plugin) {
+                if (plugin.fail) return { ok: false, status: 500, json: { message: plugin.fail }, text: plugin.fail };
+                plugin.version = plugin.latest;
+                return { ok: true, status: 204, text: "" };
+            }
             if (path === "/api/experimental/job?status=running") return ok({ data: jobs });
             if (method === "POST" && /^\/api\/experimental\/job\/[^/]+\/cancel$/.test(path)) return { ok: true, status: 204, text: "" };
             const parent = /^\/api\/session\?parentID=([^&]+)/.exec(path);
@@ -231,7 +252,9 @@ function liveServer(extra = {}) {
         RpcAsync: async (/** @type {string} */ _id, /** @type {string} */ method) =>
             method === "list"
                 ? ok({ output: { groups: [{ path: "Work", directory: "/Users/me/work" }, { path: "Empty" }], home: "/Users/me" } })
-                : ok({ output: {} }),
+                : method === "latest"
+                  ? ok({ output: plugin && plugin.latest ? { version: plugin.latest } : {} })
+                  : ok({ output: {} }),
     };
     const Servers = {
         List: () => [{ key: "local", name: "This Mac", state: "ready", isLocal: true, current: true }],
@@ -1173,4 +1196,200 @@ test("a waiting session's mark is a filled question mark, as big as the count in
         assert.equal(circle.children[0].content, "?");
         assert.equal(circle.children[0].props.color, "text-on-accent");
     }
+});
+
+/**
+ * A menu service that records each menu it opens and picks the item titled `pick.title`.
+ * @returns {{ Menu: any, pick: { title?: string }, opened: () => any }}
+ */
+function menus() {
+    /** @type {any} */
+    let last;
+    /** @type {{ title?: string }} */
+    const pick = {};
+    const Menu = {
+        OpenAsync: async (/** @type {any} */ spec) => {
+            last = spec;
+            const item = spec.items.find((/** @type {any} */ entry) => entry.title === pick.title);
+            return item ? item.id : null;
+        },
+    };
+    return { Menu, pick, opened: () => last };
+}
+
+/** A store whose prefs start as `value`. @param {any} value */
+function storeWith(value) {
+    let saved = value;
+    const Changed = signal();
+    return {
+        Store: {
+            Value: (/** @type {string} */ name, /** @type {any} */ initial) => ({
+                Get: () => (name === "prefs" ? saved : initial),
+                Set: (/** @type {any} */ next) => {
+                    saved = JSON.parse(JSON.stringify(next));
+                    Changed.Fire(next);
+                },
+                Version: () => Changed.Version(),
+                Changed,
+            }),
+        },
+        saved: () => saved,
+    };
+}
+
+const moreButton = (/** @type {any} */ host) => find(host.section().root, (item) => item.type === "iconButton" && item.props.key === "sg-more");
+const updateDot = (/** @type {any} */ host) => find(host.section().root, (item) => item.props && item.props.key === "sg-more-dot");
+
+test("a new version of the plugin puts Update Session groups on top of the ⋮ menu, with a dot on the button until the menu opens", async () => {
+    const plugin = { target: "opencode-desktop-session-groups@latest", version: "0.10.1", latest: "0.11.0" };
+    const server = liveServer({}, { plugin });
+    const menu = menus();
+    const host = load({ services: Object.assign({ Menu: menu.Menu }, server.services) });
+    await flush();
+    // The server is asked about the install its config names.
+    const check = server.requests.find((request) => request.path === "/api/plugin/check");
+    assert.deepEqual(check && check.body, { target: "opencode-desktop-session-groups@latest" });
+    const dot = updateDot(host);
+    assert.ok(dot, "the dot shows");
+    assert.equal(dot.props.fill, "accent");
+    assert.equal(moreButton(host).props.label, "More: a new version of Session groups is out");
+    /** @param {string} [title] */
+    const open = async (title) => {
+        menu.pick.title = title;
+        await moreButton(host).props.onPress();
+        await flush();
+        return menu.opened().items;
+    };
+    const items = await open();
+    assert.deepEqual(
+        items.map((/** @type {any} */ item) => item.title || item.kind),
+        ["Update Session groups", "separator", "Show Unread", "separator", "Refresh"],
+    );
+    assert.deepEqual([items[0].icon, items[0].detail], ["arrow-down-to-line", "0.11.0"]);
+    // Seen, the dot goes, and stays gone for this version.
+    assert.ok(!updateDot(host), "opening the menu takes the dot away");
+    assert.equal(host.store.get("prefs").seenUpdate, "0.11.0");
+    await flush();
+    assert.ok(!updateDot(host));
+    // Picking it installs the update as the config names the plugin, and says so once the new version shows.
+    await open("Update Session groups");
+    await flush();
+    const update = server.requests.find((request) => request.path === "/api/plugin/update");
+    assert.deepEqual(update && update.body, { targets: ["opencode-desktop-session-groups@latest"] });
+    assert.ok(host.toasts.some((toast) => toast.variant === "loading" && toast.title === "Updating Session groups…"));
+    const done = host.toasts.filter((toast) => toast.variant === "success");
+    assert.equal(done.length, 1);
+    assert.equal(done[0].title, "Updated Session groups to 0.11.0");
+    assert.deepEqual(done[0].actions.map((/** @type {any} */ action) => action.label), ["What's new"]);
+    assert.equal(done[0].actions[0].openUrl, "https://github.com/achekulaev/opencode-desktop-session-groups/releases");
+    assert.ok(!("description" in done[0]), "it updates itself already");
+    assert.equal(host.store.get("prefs").pendingUpdate, null);
+    // Once it's in, the menu has no update.
+    assert.equal((await open())[0].title, "Show Unread");
+});
+
+test("a newer version than the one seen brings the dot back", async () => {
+    const plugin = { target: "opencode-desktop-session-groups@latest", version: "0.10.1", latest: "0.11.0" };
+    const server = liveServer({}, { plugin });
+    const host = load({ services: Object.assign({ Menu: menus().Menu }, server.services) });
+    await flush();
+    await moreButton(host).props.onPress();
+    await flush();
+    assert.ok(!updateDot(host));
+    plugin.latest = "0.11.1";
+    server.events["plugin."].Fire({ type: "plugin.updated", data: {}, serverId: "local" });
+    await flush();
+    assert.ok(updateDot(host), "0.11.1 wasn't seen yet");
+});
+
+test("a local copy of the plugin gets no update, and a server that can't say shows none", async () => {
+    for (const plugin of [{ local: true }, undefined]) {
+        const server = liveServer({}, { plugin });
+        const menu = menus();
+        const host = load({ services: Object.assign({ Menu: menu.Menu }, server.services) });
+        await flush();
+        assert.ok(!updateDot(host));
+        assert.ok(!server.requests.some((request) => request.path === "/api/plugin/check"), "npm isn't asked about a local copy");
+        await moreButton(host).props.onPress();
+        await flush();
+        assert.equal(menu.opened().items[0].title, "Show Unread");
+    }
+});
+
+test("an update that fails says why, and the item can be picked again", async () => {
+    const plugin = { target: "opencode-desktop-session-groups@latest", version: "0.10.1", latest: "0.11.0", fail: "npm is down" };
+    const server = liveServer({}, { plugin });
+    const menu = menus();
+    const host = load({ services: Object.assign({ Menu: menu.Menu }, server.services) });
+    await flush();
+    menu.pick.title = "Update Session groups";
+    await moreButton(host).props.onPress();
+    await flush();
+    const failed = host.toasts.find((toast) => toast.variant === "error");
+    assert.deepEqual(failed && [failed.title, failed.description], ["Could not update Session groups", "npm is down"]);
+    assert.equal(host.store.get("prefs").pendingUpdate, null);
+    menu.pick.title = undefined;
+    await moreButton(host).props.onPress();
+    await flush();
+    assert.deepEqual([menu.opened().items[0].title, menu.opened().items[0].enabled], ["Update Session groups", undefined]);
+});
+
+test("the copy of the plugin that loads after an update says it's done, once, and how to have it update itself", async () => {
+    // Installed by its bare name, which stays on the version it installed.
+    const plugin = { target: "opencode-desktop-session-groups", version: "0.11.0", latest: "0.11.0" };
+    const server = liveServer({}, { plugin });
+    const store = storeWith({ pendingUpdate: { from: "0.10.1", at: Date.now() - 60000 } });
+    const host = load({ services: Object.assign({ Store: store.Store }, server.services) });
+    await flush();
+    server.events["plugin."].Fire({ type: "plugin.updated", data: {}, serverId: "local" });
+    await flush();
+    const done = host.toasts.filter((toast) => toast.variant === "success");
+    assert.equal(done.length, 1);
+    assert.equal(done[0].title, "Updated Session groups to 0.11.0");
+    assert.match(done[0].description, /@latest/);
+    assert.deepEqual(done[0].actions.map((/** @type {any} */ action) => action.label), ["What's new", "Updates in the README"]);
+    assert.equal(done[0].actions[1].openUrl, "https://github.com/achekulaev/opencode-desktop-session-groups#updates");
+    assert.equal(store.saved().pendingUpdate, null);
+    // One that's long past, or didn't take, is dropped without a word.
+    for (const pending of [{ from: "0.10.1", at: Date.now() - 3 * 3600000 }, { from: "0.11.0", at: Date.now() }]) {
+        const later = storeWith({ pendingUpdate: pending });
+        const again = load({ services: Object.assign({ Store: later.Store }, liveServer({}, { plugin }).services) });
+        await flush();
+        assert.equal(again.toasts.length, 0);
+        assert.equal(later.saved().pendingUpdate, null);
+    }
+});
+
+test("another server's menu offers its own update, which says where it went", async () => {
+    const menu = menus();
+    const host = load({ demo: "updates", services: { Menu: menu.Menu } });
+    await flush();
+    assert.ok(updateDot(host), "This Mac has an update too");
+    const row = () => {
+        const { rows } = host.section();
+        return rows[lines(rows).findIndex((line) => line.startsWith("Linux dev box"))];
+    };
+    assert.match(find(row(), (item) => item.type === "frame").props.help, /A new version of Session groups is out/);
+    find(row(), (item) => item.type === "frame").props.onHover({ entered: true });
+    const button = () => find(row(), (item) => item.type === "iconButton");
+    await button().props.onPress();
+    await flush();
+    const items = menu.opened().items;
+    assert.deepEqual(
+        items.map((/** @type {any} */ item) => item.title || item.kind),
+        ["New session", "New group…", "separator", "Update Session groups"],
+    );
+    assert.equal(items[3].detail, "1.3.0");
+    // Opening a server's menu leaves the ⋮ button's dot, which is about This Mac.
+    assert.ok(updateDot(host));
+    menu.pick.title = "Update Session groups";
+    await button().props.onPress();
+    await flush();
+    assert.ok(host.toasts.some((toast) => toast.variant === "loading" && toast.title === "Updating Session groups on Linux dev box…"));
+    const done = host.toasts.find((toast) => toast.variant === "success");
+    assert.equal(done && done.title, "Updated Session groups on Linux dev box to 1.3.0");
+    menu.pick.title = undefined;
+    await button().props.onPress();
+    await flush();
+    assert.ok(!menu.opened().items.some((/** @type {any} */ item) => item.title === "Update Session groups"), "it's in");
 });

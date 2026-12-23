@@ -68,6 +68,7 @@ const { withAncestors } = require("./groups");
  * @property {DemoSession[]} sessions
  * @property {false} [connected] False: the app lost its connection to the server after its sessions loaded.
  * @property {false} [plugin] False: the plugin isn't installed on the server, so it keeps no groups of its own.
+ * @property {string} [update] A newer version of the plugin is out for the server: its version, such as `1.3.0`.
  */
 
 /**
@@ -323,6 +324,15 @@ const scenes = [
         current: "Weekly dependency updates",
         collapsedServers: ["Alex's MacBook Pro", "Linux dev box"],
     },
+    {
+        id: "updates",
+        title: "Updates",
+        description: "A new version of the plugin is out: a dot on the ⋮ button and Update Session groups in its menu, and in another server's menu",
+        world: Object.assign({}, world, { update: "1.3.0", servers: [Object.assign({}, devBox, { update: "1.3.0" })] }),
+        current: "Weekly dependency updates",
+        collapsed: ["Acme Store/Checkout", "Acme Store/Mobile app", "Open source", "Research"],
+        ungroupedCollapsed: true,
+    },
 ];
 
 const UNITS = { m: 60000, h: 3600000, d: 86400000, w: 604800000 };
@@ -355,6 +365,7 @@ function sceneProblems(scene) {
     for (const server of servers) {
         if (names.has(server.name)) problems.push(`two servers are named "${server.name}"`);
         names.add(server.name);
+        if (server.update !== undefined && !/^\d+\.\d+\.\d+$/.test(server.update)) problems.push(`"${server.name}": update is not a version such as 1.3.0`);
         for (const session of server.sessions) {
             if (!/^(now|\d+[mhdw])$/.test(session.ago)) problems.push(`"${session.title}": ago is not now or a number of m, h, d or w`);
             visit(session);

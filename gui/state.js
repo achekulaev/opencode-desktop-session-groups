@@ -20,7 +20,7 @@ const { createStoredPrefs } = require("./prefs");
  */
 
 /** Server event types the sidebar follows, by prefix. */
-const EVENTS = ["session.", "form.", "experimental.job.", "rpc.session-groups."];
+const EVENTS = ["session.", "form.", "experimental.job.", "rpc.session-groups.", "plugin."];
 
 /** @param {Session | null | undefined} session @returns {SessionKey | undefined} */
 const keyOf = (session) => (session ? { server: session.serverId, id: session.id } : undefined);

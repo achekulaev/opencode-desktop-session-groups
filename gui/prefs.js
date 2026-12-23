@@ -27,6 +27,10 @@ const HEIGHT = Object.freeze({ initial: 360, min: 120, max: 1200, grow: 600 });
  * @property {Record<string, ServerPrefsValue>} servers Every other server's collapsed groups and unread marks, by key.
  * @property {string[]} collapsedServers Server sections shown collapsed, by key, while the section lists several.
  * @property {number} height The most the section's list takes, in points, before it scrolls.
+ * @property {string} seenUpdate The newer version of the plugin the ⋮ menu showed last, by `updateKey`, so the ⋮ button's
+ *   dot shows once for each.
+ * @property {{ from: string, at: number } | null} pendingUpdate The app's own server is updating the plugin from the
+ *   version `from`, since `at`. The copy that loads after the update says it's done.
  */
 
 /** @returns {PrefsValue} */
@@ -38,6 +42,8 @@ const initialPrefs = () => ({
     servers: {},
     collapsedServers: [],
     height: HEIGHT.initial,
+    seenUpdate: "",
+    pendingUpdate: null,
 });
 
 const strings = (/** @type {unknown} */ value) => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : []);
@@ -54,6 +60,7 @@ function normalize(value) {
             servers[key] = { collapsed: strings(entry && entry.collapsed), unread: strings(entry && entry.unread) };
         }
     const height = typeof value.height === "number" && isFinite(value.height) ? value.height : base.height;
+    const pending = value.pendingUpdate;
     return {
         collapsed: strings(value.collapsed),
         unread: strings(value.unread),
@@ -62,6 +69,11 @@ function normalize(value) {
         servers,
         collapsedServers: strings(value.collapsedServers),
         height: Math.min(HEIGHT.max, Math.max(HEIGHT.min, Math.round(height))),
+        seenUpdate: typeof value.seenUpdate === "string" ? value.seenUpdate : "",
+        pendingUpdate:
+            pending && typeof pending === "object" && typeof pending.from === "string" && typeof pending.at === "number"
+                ? { from: pending.from, at: pending.at }
+                : null,
     };
 }
 

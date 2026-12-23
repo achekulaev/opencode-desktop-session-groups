@@ -38,6 +38,12 @@ module.exports = plugin.defineWindow((ctx) => {
         if (current && server) server.clearMark(current.id);
     });
 
+    // An update of the plugin on the app's own server is done once its new version shows, often in the copy of the
+    // plugin that loads after it.
+    changed.Connect(() => {
+        if (world.prefs.get().pendingUpdate) task.defer(() => actions.settleUpdate());
+    });
+
     ctx.AddSlot({ id: "groups", at: "sidebar.section", render: (view) => sidebar.render(view) });
     ctx.AddSlot({ id: "header-group", at: "session.header", render: (view, props) => header.render(view, props) });
 

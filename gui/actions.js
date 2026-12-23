@@ -3,9 +3,12 @@
 const groups = require("./groups");
 const { MISSING_MESSAGE } = require("./server");
 const { serverPrefs } = require("./prefs");
+const { updateKey, showUpdated } = require("./updates");
 
 const NEW_GROUP = "\u0000new";
 const NO_GROUP = "\u0000none";
+/** How long an update of the plugin on the app's own server may take to show its new version, in milliseconds. */
+const PENDING_FOR = 30 * 60000;
 
 /**
  * @typedef {ReturnType<typeof import("./server").createServer>} ServerData
@@ -496,6 +499,39 @@ function createServerActions(shared, server, prefs) {
     /** Finished since last viewed, or marked unread here. @param {SessionEntry} entry */
     const unread = (entry) => groups.isUnread(entry) || isMarkedUnread(entry.id);
 
+    /** A newer version of the plugin is out for this server, or it's installing it now. */
+    function pluginUpdate() {
+        const status = server.plugin.status();
+        return status && (status.outdated || status.updating) ? status : undefined;
+    }
+
+    /**
+     * Installs the newer version of the plugin on this server. On the app's own server the plugin loads again once
+     * it's in, and this copy may be gone by then, so the copy that loads says it's done (`settleUpdate`).
+     */
+    async function updatePlugin() {
+        const status = server.plugin.status();
+        if (!status || !status.outdated || status.updating) return;
+        const where = server.builtin ? "" : server.name();
+        if (server.builtin)
+            shared.prefs.update((draft) => {
+                draft.pendingUpdate = { from: status.version || "", at: Date.now() };
+            });
+        const toast = Toast.Show({ variant: "loading", title: `Updating Session groups${where ? ` on ${where}` : ""}…`, persistent: true });
+        try {
+            const version = await server.plugin.update();
+            if (!server.builtin) showUpdated(Toast, { version, target: status.target, where });
+        } catch (error) {
+            if (server.builtin)
+                shared.prefs.update((draft) => {
+                    draft.pendingUpdate = null;
+                });
+            fail(`Could not update Session groups${where ? ` on ${where}` : ""}`, error);
+        } finally {
+            toast.Dismiss();
+        }
+    }
+
     return {
         key: server.key,
         data: server,
@@ -525,6 +561,8 @@ function createServerActions(shared, server, prefs) {
         restoreGroup,
         deleteGroup,
         unread,
+        pluginUpdate,
+        updatePlugin,
         /** @param {string} id */
         working: (id) => server.working(id),
         /** @param {string} id */
@@ -594,10 +632,52 @@ function createActions(world, services) {
     /** @param {string} key */
     const forServer = (key) => list().find((server) => server.key === key);
 
+    /** The app's own server's actions. */
+    const own = () => list().find((server) => server.data.builtin);
+
+    /** A newer version of the plugin is out for the app's own server, and its install isn't under way. */
+    function ownUpdate() {
+        const server = own();
+        const status = server && server.pluginUpdate();
+        return status && !status.updating ? status : undefined;
+    }
+
     return {
         list,
         forServer,
+        own,
         multiple: shared.multiple,
+        /** A newer version of the plugin is out for the app's own server, and the ⋮ menu hasn't shown it yet. */
+        updateUnseen() {
+            const status = ownUpdate();
+            return !!status && prefs.get().seenUpdate !== updateKey(status);
+        },
+        /** The ⋮ menu opens, showing the update: the dot on its button goes until a newer version is out. */
+        seeUpdate() {
+            const status = ownUpdate();
+            if (!status || prefs.get().seenUpdate === updateKey(status)) return;
+            const key = updateKey(status);
+            prefs.update((draft) => {
+                draft.seenUpdate = key;
+            });
+        },
+        /**
+         * Says the plugin was updated on the app's own server, once its new version shows. That can be in the copy that
+         * loads after the update, as the one that started it may be gone by then. An update that didn't take is dropped.
+         */
+        settleUpdate() {
+            const pending = prefs.get().pendingUpdate;
+            if (!pending) return;
+            const server = own();
+            const status = server && server.data.plugin.status();
+            const expired = Date.now() - pending.at > PENDING_FOR;
+            if (!expired && (!server || !server.data.plugin.loaded() || (status && status.updating))) return;
+            prefs.update((draft) => {
+                draft.pendingUpdate = null;
+            });
+            if (!expired && status && status.version && status.version !== pending.from)
+                showUpdated(services.Toast, { version: status.version, target: status.target });
+        },
         /** The server the session is on, else the app's own: where a new group goes. */
         target() {
             const current = world.current();

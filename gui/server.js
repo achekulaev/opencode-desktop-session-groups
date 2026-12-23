@@ -2,6 +2,7 @@
 // from the server's events. Everything here talks to the server over HTTP through the host's `Server` service.
 
 const groups = require("./groups");
+const { createPluginStatus } = require("./updates");
 
 const PAGE_SIZE = 200;
 /** How long `ensure` waits for a first load before it lets its callers go on. */
@@ -729,6 +730,8 @@ function createServer(env, key) {
      */
     function onEvent(type, data) {
         if (!data || typeof data !== "object") return;
+        // The server installed, updated or reloaded plugins, such as this one updating itself.
+        if (type === "plugin.updated") return void task.spawn(plugin.check);
         if (type === "rpc.session-groups.changed") {
             if (settings.wanted) task.spawn(loadSettings);
             return;
@@ -837,9 +840,13 @@ function createServer(env, key) {
         return !!info && info.state === "ready";
     }
 
+    /** Whether a newer version of the plugin is out for this server, and installing it. */
+    const plugin = createPluginStatus({ request, rpc, connected, notify });
+
     /** Loads what's wanted once the server is reachable, and again each time its connection comes back. */
     function connect() {
         task.spawn(loadStatus);
+        task.spawn(plugin.check);
         if (sessions.wanted) task.spawn(loadSessions);
         if (settings.wanted) task.spawn(loadSettings);
         subagents.refresh();
@@ -936,6 +943,7 @@ function createServer(env, key) {
         },
         subagents,
         settings: groupSettings,
+        plugin,
         writer,
         working,
         asking,

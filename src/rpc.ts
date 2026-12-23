@@ -49,6 +49,10 @@ export const SessionGroups = Rpc.define({
       input: object({ archive: paths, restore: paths }, ["archive", "restore"]),
       output: object({}),
     },
+    latest: {
+      input: object({}),
+      output: object({ version: { type: "string" } }),
+    },
   },
   events: {
     changed: { schema: { type: "object", additionalProperties: false } },
