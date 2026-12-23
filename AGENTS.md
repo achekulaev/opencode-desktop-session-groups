@@ -17,6 +17,20 @@ find them out again.
   or find it out again: the app behaving unlike its docs or saying nothing, a workaround that looks odd without its
   reason, or a measurement that took several tries. A decision that turns out wrong or out of date: fix it.
 
+## Publishing
+
+Publish as [Publishing to npm](.decisions/publishing-to-npm.md) says, and ask the user before publishing. Every version
+published gets release notes on GitHub, written and published by you, not the user (the user's instruction,
+2026-12-23). The **What's new** button the section shows after an update opens them.
+
+- **Write them** from `git log v<previous version>..HEAD`: what changed for someone using the section, in plain words,
+  under **New**, **Changed** and **Fixed**, leaving out headings with nothing under them. Leave out what only touches
+  tests, docs, demo scenes or `.decisions/`. Say when a version needs a newer OpenCode Desktop.
+- **Show them** to the user when asking whether to publish, and change them as they say.
+- **Publish them** once `npm publish` succeeded and the tag is pushed: save them in the session's temp folder and run
+  `gh release create v<version> --title v<version> --notes-file <file>`. Check that
+  `https://github.com/achekulaev/opencode-desktop-session-groups/releases` lists the release.
+
 ## Demo mode
 
 Demo mode makes the sidebar's Session groups section show made-up groups and sessions instead of the user's own, so

@@ -27,5 +27,7 @@ The user publishes with a security key in the browser, never with a one-time pas
 - **Tag:** tag `v<version>` and push the tag when publishing, not when bumping. Tag the commit that's published,
   which can come after the `Release` commit when more work went into the same version before it was published, as
   in 0.9.0. Ask before publishing; a bump alone doesn't mean publish.
+- **Release notes** (2026-12-23, the user's instruction): every version published gets a GitHub release with notes,
+  which the section's **What's new** button opens. AGENTS.md, under Publishing, says how to write and publish them.
 - **What's published:** `files` in `package.json` lists `src` and `gui`, so `docs/`, `test/` and `.decisions/` stay
   out. The npm page can show the old README for a few minutes after publishing.
