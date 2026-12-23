@@ -1,7 +1,7 @@
 #:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
 id = "session-groups"
 name = "Session groups"
-version = "0.10.0"
+version = "0.10.1"
 contract = "1.21"
 description = "A Session groups section in the left sidebar: sessions in groups and subgroups, with unread and running status, and each group's default folder and context"
 capabilities = ["server-write"]
