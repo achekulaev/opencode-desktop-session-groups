@@ -67,37 +67,6 @@ module.exports = plugin.defineWindow((ctx) => {
     });
 
     ctx.AddCommand({
-        id: "file-away",
-        title: "File session away…",
-        description: "Move it to a group and archive it",
-        group: GROUP,
-        section: "session",
-        keywords: "group archive",
-        enabled: () => !!root(),
-        run: () => {
-            const found = root();
-            if (found) void found.server.fileAway(found.id);
-        },
-    });
-
-    ctx.AddCommand({
-        id: "remove",
-        title: "Remove session from group",
-        group: GROUP,
-        section: "session",
-        keywords: "group ungroup",
-        enabled: () => {
-            const found = root();
-            const entry = found && found.server.data.index.get(found.id);
-            return !!(entry && entry.group);
-        },
-        run: () => {
-            const found = root();
-            if (found) void found.server.move(found.id, undefined);
-        },
-    });
-
-    ctx.AddCommand({
         id: "new-group",
         title: "New session group…",
         group: GROUP,

@@ -35,17 +35,17 @@ projects, and keep finished work out of that list without losing it.
   waiting for your answer.
 - **An Unread group on top.** Turn on **Show Unread** in the section's ⋮ menu, and an Unread group sits above your
   groups with every session that's waiting for your answer, running, working in the background or unread, while there
-  are any. They stay in their own groups too.
+  are any. They stay in their own groups too, and **Jump to group** in a session's menu there takes you to it.
 - **Subagents on demand.** A session that started subagents, or whose background work still runs, gets a chevron on
   hover. Click it to list its background work, such as shell commands, then its subagents, under the session. They stay
   hidden until you do, and the subagent you're reading always shows.
 - **A folder for each group.** Give a group a default folder, and its new sessions start there.
 - **Context for each group.** Write what every session in a group should know, and the model gets it with every
   message in the group's sessions.
-- **Archive without losing track.** **File away in group…** moves a session to a group and archives it in one step.
-  It leaves OpenCode's session list and your active groups, and waits in the **Archive view**, in the same group tree
-  with its subgroups. Press the archive button to open it, and **Back to sessions** to return. When a project is done,
-  archive its whole group, and the group leaves the active list with its sessions.
+- **Archive without losing track.** An archived session keeps its group. It leaves OpenCode's session list and your
+  active groups, and waits in the **Archive view**, in the same group tree with its subgroups. Press the archive button
+  to open it, and **Back to sessions** to return. When a project is done, archive its whole group, and the group leaves
+  the active list with its sessions.
 - **Search everything.** Search every session, archived ones included, by title, project folder or group name. In the
   Archive view, the search looks through archived sessions and groups alone. Subagents whose titles match show under
   their session too.
@@ -128,7 +128,7 @@ the section still lists that server's sessions in their groups, but it can't cre
   your home folder.
 - **Group a session:** drag it onto a group by the `⠿` handle that shows beside its `⋯` button on hover, pick
   **Move to group…** in its `⋯` menu, click the group button in the session's header, or type `/group Work/Client` in
-  the prompt. Drag it onto Ungrouped to take it out of its group.
+  the prompt. To take it out of its group, drag it onto Ungrouped, or pick **No group** in **Move to group…**.
 - **Archive:** **Archive** in a session's `⋯` menu takes it out of OpenCode's session list and your active groups, and
   keeps it in the Archive view, in its group. The archive button at the top of the section opens the Archive view:
   archived sessions and groups in their groups and subgroups, with only the groups that hold something archived, and
@@ -153,7 +153,9 @@ the section still lists that server's sessions in their groups, but it can't cre
   ones, then ones with background work still running, then unread ones, each newest first, and hides while there are none. A session you open from it stays there,
   where it was, until you open another one, so its row doesn't move from under the pointer. Its sessions' chevrons show
   their background work and subagents there, apart from their copies in their groups, and you can drag them onto a
-  group. It doesn't show while you search, or in the Archive view.
+  group. In place of **Move to group…**, their `⋯` menu has **Jump to group**, which opens the group the session is
+  in, and the groups above it, and scrolls to the session there. The Unread group doesn't show while you search, or in
+  the Archive view.
 - **Refresh:** **Refresh** in the ⋮ menu loads every server's sessions and groups again.
 - **Edit or delete a group:** use the group's `⋯` menu to rename it, change its default folder or context, add a
   subgroup, archive it or delete it. Deleting a group moves its sessions to the parent group, or to Ungrouped. It never deletes sessions.
@@ -202,9 +204,7 @@ The command palette lists these under **Session groups**. You can give them shor
 
 | Command | What it does |
 | --- | --- |
-| Move session to group… | Picks a group for the current session. In the prompt, `/group Work/Client` does the same. |
-| File session away… | Moves the current session to a group and archives it. |
-| Remove session from group | Lists the current session under Ungrouped. |
+| Move session to group… | Picks a group for the current session, or No group. In the prompt, `/group Work/Client` does the same. |
 | New session group… | Creates a group. |
 | Search session groups | Puts the keyboard in the section's search field. |
 

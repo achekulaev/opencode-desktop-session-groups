@@ -86,6 +86,12 @@ function createServerActions(shared, server, prefs) {
         });
     }
 
+    /** Opens the session's group and the groups above it, or Ungrouped, so its row shows. @param {string} id */
+    function expandTo(id) {
+        const entry = index.get(id);
+        if (entry) expand(entry.group || groups.UNGROUPED);
+    }
+
     /** @param {string} id @param {string | undefined} group */
     async function writeSessionGroup(id, group) {
         await writer.setGroup(id, group);
@@ -237,14 +243,16 @@ function createServerActions(shared, server, prefs) {
 
     /**
      * Asks for a group. Resolves its path, `null` for no group, or undefined when the user cancels.
-     * @param {{ title: string, current?: string, allowNone: boolean }} options
+     * @param {{ title: string, current?: string }} options
      * @returns {Promise<string | null | undefined>}
      */
     async function pickGroup(options) {
         await ready();
         /** @type {DialogSelectOption[]} */
-        const choices = [{ label: "New group…", value: NEW_GROUP }];
-        if (options.allowNone) choices.push({ label: "No group", description: "List the session under Ungrouped", value: NO_GROUP });
+        const choices = [
+            { label: "New group…", value: NEW_GROUP },
+            { label: "No group", description: "List the session under Ungrouped", value: NO_GROUP },
+        ];
         for (const path of knownGroups())
             choices.push({
                 label: groups.displayPath(path),
@@ -254,7 +262,7 @@ function createServerActions(shared, server, prefs) {
         const value = await Dialog.SelectAsync({
             title: `${options.title}${on()}`,
             placeholder: "Search groups",
-            value: options.current || (options.allowNone ? NO_GROUP : undefined),
+            value: options.current || NO_GROUP,
             options: choices,
         });
         if (value === null || value === undefined) return undefined;
@@ -327,7 +335,7 @@ function createServerActions(shared, server, prefs) {
         await ready();
         const entry = index.get(id);
         const current = entry && entry.group;
-        const picked = await pickGroup({ title: "Move session to group", current, allowNone: true });
+        const picked = await pickGroup({ title: "Move session to group", current });
         if (picked === undefined || picked === (current || null)) return;
         await move(id, picked || undefined);
     }
@@ -399,22 +407,6 @@ function createServerActions(shared, server, prefs) {
         } catch (error) {
             fail(archived ? "Could not archive the session" : "Could not restore the session", error);
         }
-    }
-
-    /** Moves the session into a group and archives it: it leaves the sidebar but stays in its group here. @param {string} id */
-    async function fileAway(id) {
-        await ready();
-        const entry = index.get(id);
-        const current = entry && entry.group;
-        const picked = await pickGroup({ title: "File session away in", current, allowNone: false });
-        if (!picked) return;
-        try {
-            if (picked !== current) await writeSessionGroup(id, picked);
-            await remember(picked);
-        } catch (error) {
-            return fail("Could not file the session away", error);
-        }
-        await setArchived(id, true);
     }
 
     /**
@@ -526,7 +518,7 @@ function createServerActions(shared, server, prefs) {
         move,
         moveWithPicker,
         setArchived,
-        fileAway,
+        expandTo,
         newGroup,
         editGroup,
         archiveGroup,

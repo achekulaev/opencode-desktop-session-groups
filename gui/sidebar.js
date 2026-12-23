@@ -199,7 +199,7 @@ function createSidebar(ctx, deps) {
     /** What the line was last placed for: the rows' height, whether they were loading, and the saved height. */
     let placed = { total: 0, loading: true, rest: 0 };
 
-    /** The current session's row, to scroll into view once it shows. @type {string | undefined} */
+    /** A session's row to scroll into view once it shows: the current session's, or the one Jump to group goes to. @type {string | undefined} */
     let reveal;
     /**
      * The session you're reading stays in the Unread group, at the place it had there, until you open another: its
@@ -790,7 +790,7 @@ function createSidebar(ctx, deps) {
         const background = !asking && !working && server.background(id);
         const unread = server.unread(entry);
         const dim = entry.archived && !selected && !row.archiveView ? 0.5 : 1;
-        const lines = sessionMenu(server, entry);
+        const lines = sessionMenu(server, entry, row.inUnread === true);
         const label = "Session actions";
         const color = selected || unread || asking ? "text-chrome" : recency(entry.updated, now).color;
         const title =
@@ -1260,8 +1260,22 @@ function createSidebar(ctx, deps) {
 
     // ---- Menus -----------------------------------------------------------------------------------------------------
 
-    /** @param {ServerActions} server @param {SessionEntry} entry @returns {MenuLine[]} */
-    function sessionMenu(server, entry) {
+    /**
+     * Takes the user from a session's copy in the Unread group to its row in its group: opens that group and the groups
+     * above it, or Ungrouped, and scrolls the row into view.
+     * @param {ServerActions} server @param {string} id
+     */
+    function jumpToGroup(server, id) {
+        reveal = sessionKey(server.key, id);
+        server.expandTo(id);
+        notify();
+    }
+
+    /**
+     * A session's menu. Its copy in the Unread group jumps to its row in its group, where the others move it.
+     * @param {ServerActions} server @param {SessionEntry} entry @param {boolean} inUnread @returns {MenuLine[]}
+     */
+    function sessionMenu(server, entry, inUnread) {
         const id = entry.id;
         /** @type {MenuLine[]} */
         const lines = [
@@ -1270,20 +1284,17 @@ function createSidebar(ctx, deps) {
                 : { title: "Mark as unread", icon: "outline-eye-slash", run: () => server.markUnread(id) },
             { title: "Rename…", icon: "edit", run: () => void server.renameSession(id) },
             "separator",
-            { title: "Move to group…", icon: "outline-square-arrow", run: () => void server.moveWithPicker(id) },
+            inUnread
+                ? { title: "Jump to group", icon: "outline-square-arrow", run: () => jumpToGroup(server, id) }
+                : { title: "Move to group…", icon: "outline-square-arrow", run: () => void server.moveWithPicker(id) },
+            "separator",
         ];
-        if (entry.group) lines.push({ title: "Remove from group", icon: "close", run: () => void server.move(id, undefined) });
-        lines.push("separator");
         const remove = { title: entry.empty ? "Delete" : "Delete…", icon: /** @type {IconName} */ ("trash"), danger: true, run: () => void server.deleteSession(id) };
         if (entry.archived)
             lines.push({ title: "Restore from archive", icon: "outline-undo", run: () => void server.setArchived(id, false) }, "separator", remove);
         // Nothing to keep in a session that never ran, so there's no archiving it.
         else if (entry.empty) lines.push(remove);
-        else
-            lines.push(
-                { title: "Archive", icon: "archive", run: () => void server.setArchived(id, true) },
-                { title: "File away in group…", icon: "archive", run: () => void server.fileAway(id) },
-            );
+        else lines.push({ title: "Archive", icon: "archive", run: () => void server.setArchived(id, true) });
         return lines;
     }
 

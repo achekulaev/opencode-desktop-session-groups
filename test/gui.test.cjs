@@ -329,8 +329,9 @@ test("the session header shows the session's group", async () => {
     const button = slot.render(host.view, { sessionId: "ses_1" });
     assert.equal(button.type, "button");
     assert.equal(button.props.text, "Work");
-    const remove = host.commands.find((command) => command.id === "remove");
-    assert.equal(remove.enabled(), true);
+    const move = host.commands.find((command) => command.id === "move");
+    assert.equal(move.enabled(), true);
+    assert.ok(!host.commands.some((command) => command.id === "remove" || command.id === "file-away"), "Move to group does what they did");
 });
 
 test("the session opened last is drawn as selected", async () => {
@@ -982,6 +983,65 @@ test("the Unread group's menu, from its ⋯ button or a right-click, hides it as
     const menu = opened[opened.length - 1];
     assert.deepEqual([menu.x, menu.y, menu.items[0].title], [40, 120, "Hide Unread"]);
     assert.equal(unreadRows(host.section().rows).length, 0, "it hides again");
+});
+
+test("a session's menu in the Unread group has Jump to group in Move to group's place, which opens its group and scrolls to it", async () => {
+    /** @type {any[]} */
+    const opened = [];
+    /** The item the next menu picks. */
+    let pick = "";
+    const host = load({
+        demo: "unread",
+        services: {
+            Menu: {
+                OpenAsync: async (/** @type {any} */ spec) => {
+                    opened.push(spec);
+                    const item = spec.items.find((/** @type {any} */ entry) => entry.title === pick);
+                    return item ? item.id : null;
+                },
+            },
+        },
+    });
+    await flush();
+    /** The row of the session titled `title`, in the Unread group or in its group. @param {any[]} rows @param {string} title @param {boolean} inUnread */
+    const at = (rows, title, inUnread) => rows.findIndex((row) => row.props.key.startsWith("r\n") === inUnread && texts(row)[0] === title);
+    /** Opens the session's menu, picking `pick`, and gives its items' titles. @param {string} title @param {boolean} inUnread */
+    const menu = async (title, inUnread) => {
+        const row = () => {
+            const { rows } = host.section();
+            return rows[at(rows, title, inUnread)];
+        };
+        find(row(), (item) => item.type === "frame").props.onHover({ entered: true });
+        await find(row(), (item) => item.type === "iconButton" && item.props.icon === "outline-dots").props.onPress();
+        await flush();
+        return opened[opened.length - 1].items.map((/** @type {any} */ item) => item.title || "-");
+    };
+
+    // Its group, Mobile app, is collapsed.
+    const title = "Upgrade React Native to 0.76";
+    assert.equal(at(host.section().rows, title, false), -1);
+    pick = "Jump to group";
+    assert.deepEqual(await menu(title, true), ["Mark as unread", "Rename…", "-", "Jump to group", "-", "Archive"]);
+    let { rows, list } = host.section();
+    const row = at(rows, title, false);
+    assert.ok(row >= 0, "its group opens");
+    assert.equal(list.props.scrollToIndex, row, "and the list scrolls to it");
+    // There, it moves as it did.
+    pick = "";
+    assert.deepEqual(await menu(title, false), ["Mark as unread", "Rename…", "-", "Move to group…", "-", "Archive"]);
+
+    // A session in no group jumps to Ungrouped, opening it.
+    const loose = "Regex for UK postcodes";
+    pressRow(host, "Ungrouped");
+    pick = "Mark as unread";
+    await menu(loose, false);
+    pressRow(host, "Ungrouped");
+    assert.equal(at(host.section().rows, loose, false), -1);
+    pick = "Jump to group";
+    await menu(loose, true);
+    ({ rows, list } = host.section());
+    assert.ok(at(rows, loose, false) >= 0);
+    assert.equal(list.props.scrollToIndex, at(rows, loose, false));
 });
 
 test("the Unread group hides while it holds nothing, while searching and in the Archive view", async () => {

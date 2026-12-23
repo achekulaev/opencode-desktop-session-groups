@@ -22,7 +22,8 @@ With Show Unread on (the `showUnread` pref, off by default), each server's tree 
 - **Its menu** (2026-12-22, the user changed this): it had none at first. Now a right-click, or the ⋯ button that
   takes the count's place on hover, as on other groups, opens a menu with **Hide Unread**, the same item as in the ⋮
   menu (`unreadToggle`).
-- **Its sessions:** the usual session row, with its menu and drag handle. They can be dragged onto a group. Their row
+- **Its sessions:** the usual session row, with its menu and drag handle, but **Jump to group** in the menu in place of
+  **Move to group…** (2026-12-23, see [The session menu](session-menu.md)). They can be dragged onto a group. Their row
   keys start with `r\n`, apart from the same sessions' rows in their groups. At first they had no subagents and no
   chevron. From 2026-12-23 (the user asked, and chose this over sharing the state with the group's copy) each one's
   chevron shows its background work and subagents there, expanding on its own: `expandedInUnread` in

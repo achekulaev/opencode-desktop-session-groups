@@ -18,6 +18,7 @@ one way and not another. Read this index when a session starts, then only the de
 | [Subagents are listed newest first](subagent-order.md) | Changing the order of a session's subagents |
 | [Archive is its own view](archive-view.md) | Working on archived sessions or groups, the archive button, or archive search |
 | [The Unread group and the ⋮ menu](unread-group.md) | Working on the Unread group, Show Unread, or the toolbar's ⋮ menu |
+| [The session menu](session-menu.md) | Changing a session's menu, or adding a menu item or command |
 | [RoutedChanged's session has no serverId](routed-changed-has-no-server.md) | Using `Sessions.RoutedChanged`, the open session isn't highlighted, or Desktop has a new version |
 | [Sessions are dragged by a handle](drag-by-a-handle.md) | Changing a session's row or how it's dragged, a row can't be dragged, or Desktop has a new version |
 | [Row spacing lives in the rows](row-spacing-in-rows.md) | Changing the space between rows, or the list's height |
