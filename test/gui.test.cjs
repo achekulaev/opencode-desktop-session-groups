@@ -507,6 +507,94 @@ test("a session whose agent is done but whose background work still runs pulses 
     assert.equal(still.children[0].props.opacity, 1);
 });
 
+test("Sync animations in the ⋮ menu starts spinners, sweeps and pulses again together on their own beats", async (t) => {
+    let clock = Date.now();
+    t.mock.method(Date, "now", () => clock);
+    const server = liveServer({
+        ses_3: {
+            id: "ses_3",
+            title: "Draft the client report",
+            time: { created: clock - 9000, busy: clock - 8000, idle: clock - 7000, viewed: clock - 7000 },
+            metadata: { "session-groups": { group: "Work" } },
+            location: { directory: "/Users/me/work" },
+            tokens: { input: 10, output: 10 },
+        },
+    });
+    server.jobs.push({ id: "sh_1", sessionID: "ses_1", kind: "shell", status: "running", title: "gh run watch", time: { started: clock } });
+    const menu = menus();
+    const host = load({ services: Object.assign({ Menu: menu.Menu }, server.services) });
+    await flush();
+    for (const id of ["ses_2", "ses_3"]) server.events["session."].Fire({ type: "session.execution.started", data: { sessionID: id }, serverId: "local" });
+    /** Every node under `node` that `test` picks. @param {any} node @param {(node: any) => boolean} test @param {any[]} [out] */
+    const every = (node, test, out = []) => {
+        if (node && typeof node === "object") {
+            if (test(node)) out.push(node);
+            for (const child of node.children || []) every(child, test, out);
+        }
+        return out;
+    };
+    /** @param {any} node @param {string} kind */
+    const loops = (node, kind) => every(node, (item) => item.props && typeof item.props.loop === "string" && item.props.loop.startsWith(`${kind}:`));
+    /** Each running thing's key, by the title of its row, and each row's version. */
+    const marks = () => {
+        const { rows, list } = host.section();
+        /** @param {string} title */
+        const at = (title) => lines(rows).findIndex((line) => line.startsWith(title));
+        /** @param {string} title */
+        const row = (title) => rows[at(title)];
+        return {
+            spins: ["Explore the code", "Draft the client report"].map((title) => find(row(title), (item) => item.type === "loader").props.key),
+            sweeps: ["Fix the login bug", "Explore the code"].map((title) => loops(row(title), "slide").map((item) => item.props.key).filter(Boolean).join(" ")),
+            pulse: loops(row("Fix the login bug"), "blink")[0].props.key,
+            version: (/** @type {string} */ title) => list.props.rowVersions[at(title)],
+        };
+    };
+    /** Opens the ⋮ menu, picking `title`, and gives its items. @param {string} [title] */
+    const open = async (title) => {
+        menu.pick.title = title;
+        await moreButton(host).props.onPress();
+        await flush();
+        return menu.opened().items;
+    };
+    // Off at first: nothing is keyed by a beat, so each animation runs from when it showed, as the app runs it.
+    let off = marks();
+    assert.deepEqual([off.spins, off.sweeps, off.pulse], [[undefined, undefined], ["", ""], undefined]);
+    let items = await open();
+    const sync = items[items.length - 2];
+    assert.deepEqual([sync.title, sync.icon, "checked" in sync], ["Sync animations", "outline-wave-audio", false]);
+    // Turned on, the clocks start over from now, and each kind's nodes take a key that starts them again together.
+    await open("Sync animations");
+    const start = clock;
+    items = await open();
+    assert.equal(items[items.length - 2].checked, true);
+    host.section();
+    const first = marks();
+    assert.ok(first.spins[0] && first.sweeps[0] && first.pulse, "spinners, sweeps and pulses are keyed by their beats");
+    assert.equal(first.spins[0], first.spins[1], "spinners share a key");
+    assert.equal(first.sweeps[0], first.sweeps[1], "and so do sweeps");
+    // On the spinner's beat, the spinners take new keys, so they start again together; the rest keep theirs.
+    clock = start + 900;
+    await flush(1);
+    const spun = marks();
+    assert.notEqual(spun.spins[0], first.spins[0]);
+    assert.equal(spun.spins[0], spun.spins[1]);
+    assert.deepEqual(spun.sweeps, first.sweeps);
+    assert.equal(spun.pulse, first.pulse);
+    assert.notEqual(spun.version("Draft the client report"), first.version("Draft the client report"), "a spinning row is built again");
+    assert.equal(spun.version("Fix the login bug"), first.version("Fix the login bug"), "a row with nothing on that beat isn't");
+    // On the sweep's and the pulse's beat, so do the sweeps and the pulse.
+    clock = start + 1730;
+    await flush(2);
+    const swept = marks();
+    assert.ok(swept.sweeps.every((keys, at) => keys !== first.sweeps[at]));
+    assert.notEqual(swept.pulse, first.pulse);
+    assert.notEqual(swept.version("Fix the login bug"), first.version("Fix the login bug"));
+    // Turned off, they're keyed by nothing again.
+    await open("Sync animations");
+    off = marks();
+    assert.deepEqual([off.spins, off.sweeps, off.pulse], [[undefined, undefined], ["", ""], undefined]);
+});
+
 test("a session's background work lists under it, before its subagents, and a shell command's menu stops it", async () => {
     const now = Date.now();
     const server = liveServer({
@@ -843,7 +931,7 @@ test("the toolbar's ⋮ button opens a menu with Refresh, in place of the Refres
     assert.equal(opened.anchorKey, "sg-more");
     assert.deepEqual(
         items.map((/** @type {any} */ item) => item.title || item.kind),
-        ["Show Unread", "separator", "Refresh"],
+        ["Show Unread", "separator", "Sync animations", "Refresh"],
     );
     assert.equal(items[0].icon, "notifications");
     assert.ok(!("checked" in items[0]), "no tick");
@@ -852,14 +940,14 @@ test("the toolbar's ⋮ button opens a menu with Refresh, in place of the Refres
     // While the Unread group shows, its grace period follows Hide Unread.
     assert.deepEqual(
         items.map((/** @type {any} */ item) => item.title || item.kind),
-        ["Hide Unread", "Unread grace period", "separator", "Refresh"],
+        ["Hide Unread", "Unread grace period", "separator", "Sync animations", "Refresh"],
     );
     assert.equal(items[0].icon, "notifications");
     await open("Hide Unread");
     items = await open();
     assert.deepEqual(
         items.map((/** @type {any} */ item) => item.title || item.kind),
-        ["Show Unread", "separator", "Refresh"],
+        ["Show Unread", "separator", "Sync animations", "Refresh"],
     );
 });
 
@@ -1560,7 +1648,7 @@ test("a new version of the plugin puts Update Session groups on top of the ⋮ m
     const items = await open();
     assert.deepEqual(
         items.map((/** @type {any} */ item) => item.title || item.kind),
-        ["Update Session groups", "separator", "Show Unread", "separator", "Refresh"],
+        ["Update Session groups", "separator", "Show Unread", "separator", "Sync animations", "Refresh"],
     );
     assert.deepEqual([items[0].icon, items[0].detail], ["arrow-down-to-line", "0.11.0"]);
     // Seen, the dot goes, and stays gone for this version.

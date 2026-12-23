@@ -188,6 +188,9 @@ the section still lists that server's sessions in their groups, but it can't cre
   group**, which opens the group the session is in, and the groups above it, and scrolls to the session there. They
   have no drag handle there: drag a session from its group. The Unread group doesn't show while you search, or in the
   Archive view.
+- **Sync animations:** turn on **Sync animations** in the ⋮ menu, and every spinner turns in step with the others,
+  every running title's sweep crosses in step, and every pulsing dot pulses in step. A spinner, sweep or pulse that
+  shows later joins in within about a second. It's off by default, so each one runs from when it appeared.
 - **Refresh:** **Refresh** in the ⋮ menu loads every server's sessions and groups again.
 - **Edit or delete a group:** use the group's `⋯` menu to rename it, change its default folder or context, add a
   subgroup, archive it or delete it. Deleting a group moves its sessions to the parent group, or to Ungrouped. It never deletes sessions.

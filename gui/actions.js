@@ -722,6 +722,13 @@ function createActions(world, services) {
                 draft.unreadGrace = minutes;
             });
         },
+        /** Spinners, sweeps and pulses each move in step with the others of their kind. */
+        syncAnimations: () => prefs.get().syncAnimations,
+        toggleSyncAnimations() {
+            prefs.update((draft) => {
+                draft.syncAnimations = !draft.syncAnimations;
+            });
+        },
     };
 }
 

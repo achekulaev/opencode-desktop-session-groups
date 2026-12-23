@@ -68,7 +68,10 @@ const HANDLE_BOX = Object.freeze({ w: 16, h: 20, center: true });
 const DOT = Object.freeze({ w: 7, h: 7, radius: 3.5 });
 const IDLE = Object.freeze({ w: 6, h: 6, radius: 3, fill: "text-faint", opacity: 0.35 });
 /** A dot's pulse while background work runs on after the agent is done: down to almost gone and back. */
-const PULSE = "blink:1.73:0.08";
+const PULSE_PERIOD = 1.73;
+const PULSE = `blink:${PULSE_PERIOD}:0.08`;
+/** How long the app's spinner takes to turn once: about 0.9 seconds, measured in the app. */
+const SPIN_PERIOD = 0.9;
 /** The rank in the Unread group of an unread session. */
 const UNREAD_RANK = 3;
 /**
@@ -134,10 +137,11 @@ const SWEEP = Object.freeze({ travel: 528, period: 1.73, edge: 28, core: 40 });
  * app's shimmer, which only brightens dimmed text. Each layer of the band is a box that slides across and clips a
  * lighter copy of the text, which slides back as far, so its letters stay over the text's. A `slide` loop moves a box
  * by multiples of its own width, so the copy sits in a box as wide as the band travels. The text doesn't truncate, as
- * the copies can't know where an ellipsis would go: a box in its place clips it.
- * @param {string} content @param {UiTextProps} props @param {Color} color @param {boolean} still
+ * the copies can't know where an ellipsis would go: a box in its place clips it. With a `beat`, the band's layers are
+ * keyed by it, so a new beat starts them again.
+ * @param {string} content @param {UiTextProps} props @param {Color} color @param {boolean} still @param {number} [beat]
  */
-function shimmer(content, props, color, still) {
+function shimmer(content, props, color, still, beat) {
     const { grow, shrink, minW, maxW, opacity } = props;
     const height = props.lineHeight || 18;
     /** @type {UiTextProps} */
@@ -146,7 +150,7 @@ function shimmer(content, props, color, still) {
     const { travel, period } = SWEEP;
     /** @param {number} left @param {number} width @param {Color} tone */
     const layer = (left, width, tone) =>
-        ui.box({ pin: { left, top: 0 }, w: width, h: height, clip: true, loop: `slide:${period}:${travel / width}:0` }, [
+        ui.box(beat === undefined ? {} : { key: `${tone}:${beat}` }, { pin: { left, top: 0 }, w: width, h: height, clip: true, loop: `slide:${period}:${travel / width}:0` }, [
             ui.box({ pin: { left: -left, top: 0 }, w: travel, h: height, loop: `slide:${period}:-1:0` }, [ui.text(content, text, { color: tone })]),
         ]);
     const width = SWEEP.core + 2 * SWEEP.edge;
@@ -173,6 +177,7 @@ function shimmer(content, props, color, still) {
  * @typedef {import("./groups").GroupNode} GroupNode
  * @typedef {{ title: string, icon?: IconName, detail?: string, danger?: boolean, enabled?: boolean, checked?: boolean, children?: MenuItem[], run?: () => void }} MenuItem
  * @typedef {MenuItem | "separator"} MenuLine
+ * @typedef {"spin" | "sweep" | "pulse"} Beat
  */
 
 /**
@@ -250,6 +255,64 @@ function createSidebar(ctx, deps) {
 
     /** Reduced motion is on: running texts don't sweep. */
     let still = false;
+
+    /**
+     * With Sync animations on, the beats spinners, sweeps and pulses start again on, a clock for each. The app starts a
+     * loop as its node first shows, so rows that started running at different times would turn, sweep or pulse out of
+     * step. On each beat of its clock, a kind's nodes take new keys and all start again together. Those already in step
+     * are at the end of a loop by then, so only a node that showed since jumps, into step. Turning it on starts the
+     * clocks over and builds the list again, which brings them all into step at once.
+     */
+    const beats = { spin: 0, sweep: 0, pulse: 0 };
+    /** @type {[Beat, number][]} */
+    const PERIODS = [
+        ["spin", SPIN_PERIOD],
+        ["sweep", SWEEP.period],
+        ["pulse", PULSE_PERIOD],
+    ];
+    /** Animations are in sync, as the clocks were last started for. */
+    let synced = false;
+    let epoch = Date.now();
+    /** Each clock's next beat. @type {Map<Beat, TaskHandle>} */
+    const clocks = new Map();
+    /** Fires on a beat that a row has something on. */
+    const beat = /** @type {ScriptSignal<[]>} */ (ctx.CreateSignal());
+    /** The beats each row built has something on, by row key, so the list builds it again on them. @type {Map<string, Beat[]>} */
+    const beating = new Map();
+    /** The beats the row being built has something on. @type {Set<Beat>} */
+    const building = new Set();
+    /** @param {Beat} kind @param {number} period */
+    function onClock(kind, period) {
+        beats[kind] = Math.round((Date.now() - epoch) / (period * 1000));
+        if ([...beating.values()].some((kinds) => kinds.includes(kind))) beat.Fire();
+        clocks.set(kind, task.delay((epoch + (beats[kind] + 1) * period * 1000 - Date.now()) / 1000, () => onClock(kind, period)));
+    }
+    /** Starts the clocks over as Sync animations turns on, or stops them as it turns off. */
+    function syncAnimations() {
+        const on = actions.syncAnimations();
+        if (on === synced) return;
+        synced = on;
+        for (const handle of clocks.values()) task.cancel(handle);
+        clocks.clear();
+        epoch = Date.now();
+        for (const [kind, period] of PERIODS) {
+            beats[kind] = 0;
+            if (on) clocks.set(kind, task.delay(period, () => onClock(kind, period)));
+        }
+    }
+    /** The beat a node of `kind` goes by, which its key takes; undefined while animations aren't in sync. @param {Beat} kind */
+    const onBeat = (kind) => {
+        if (!synced) return undefined;
+        building.add(kind);
+        return beats[kind];
+    };
+    /** Keys a node by its beat of `kind`, while animations are in sync. @param {Beat} kind @returns {{ key?: string }} */
+    const beatKey = (kind) => {
+        const at = onBeat(kind);
+        return at === undefined ? {} : { key: `${kind}:${at}` };
+    };
+    /** A running text's sweep, on the sweep's beat. @param {string} content @param {UiTextProps} props @param {Color} color */
+    const sweep = (content, props, color) => shimmer(content, props, color, still, still ? undefined : onBeat("sweep"));
 
     let now = Date.now();
     const tick = () => {
@@ -723,6 +786,8 @@ function createSidebar(ctx, deps) {
     function rows() {
         const version = `${changed.Version()}`;
         if (built.version === version) return built.rows;
+        // The list builds every row it shows again, which say again what they have on a beat.
+        beating.clear();
         const needle = query.trim().toLowerCase();
         const archiveView = actions.showArchived();
         const views = actions.list().map((server) => serverView(server, needle, archiveView));
@@ -771,7 +836,7 @@ function createSidebar(ctx, deps) {
      * @param {{ w: number, h: number }} size @param {UiNode} dot @param {string} label
      */
     const pulse = (size, dot, label) =>
-        ui.box({ w: size.w, h: size.h, shrink: false, role: "img", label }, still ? {} : { loop: PULSE }, [dot]);
+        ui.box({ w: size.w, h: size.h, shrink: false, role: "img", label }, still ? {} : Object.assign({ loop: PULSE }, beatKey("pulse")), [dot]);
 
     /**
      * Under the folder: a question mark while waiting for an answer, a spinner while working, else a dot, which pulses
@@ -779,7 +844,7 @@ function createSidebar(ctx, deps) {
      */
     function statusMark(/** @type {{ asking: boolean, working: boolean, background?: boolean, unread?: boolean, failed?: boolean }} */ state) {
         if (state.asking) return askingMark(14);
-        if (state.working) return ui.loader({ size: 14, label: "Working" });
+        if (state.working) return ui.loader(Object.assign({ size: 14, label: "Working" }, beatKey("spin")));
         if (state.unread) {
             const fill = state.failed ? "status-danger" : "accent";
             const label = state.failed ? "Unread, failed" : "Unread";
@@ -879,7 +944,7 @@ function createSidebar(ctx, deps) {
         // A session leaving the Unread group shows its title in italics (the user's experiment, 2026-12-23).
         const title =
             working || background
-                ? shimmer(entry.title, Object.assign({}, TITLE, { opacity: dim }, background && unread ? { weight: "semibold" } : {}), "text-chrome", still)
+                ? sweep(entry.title, Object.assign({}, TITLE, { opacity: dim }, background && unread ? { weight: "semibold" } : {}), "text-chrome")
                 : row.until !== undefined
                   ? ui.rich([{ text: entry.title, italic: true }], TITLE, { color, opacity: dim })
                   : ui.text(entry.title, TITLE, unread || asking ? { color, opacity: dim, weight: "semibold" } : { color, opacity: dim });
@@ -1026,7 +1091,7 @@ function createSidebar(ctx, deps) {
         const background = !asking && !working && server.background(id);
         const title =
             working || background
-                ? shimmer(entry.title, TITLE, "text-chrome", still)
+                ? sweep(entry.title, TITLE, "text-chrome")
                 : ui.text(entry.title, TITLE, { color: selected ? "text-chrome" : recency(entry.updated, now).color });
         const hint = [entry.title, entry.directory, asking && "Waiting for your answer", background && "Background work still running"]
             .filter(Boolean)
@@ -1089,7 +1154,7 @@ function createSidebar(ctx, deps) {
                 ),
                 compact([
                     ui.box(SLOT, [ui.icon(kind.icon, { size: 14, color: "icon-weak", label: kind.name })]),
-                    shimmer(text, TITLE, "text-chrome", still),
+                    sweep(text, TITLE, "text-chrome"),
                     hot && menu
                         ? menuButton(row.key, label, menu)
                         : ui.text(age(job.started, now, App.Locale()), META, recency(job.started, now)),
@@ -1134,7 +1199,7 @@ function createSidebar(ctx, deps) {
         // Its name sweeps while something inside runs, or has background work running, but nothing waits for an answer.
         const busy = (row.working || row.background) && !row.asking;
         const name = busy
-            ? shimmer(node.name, Object.assign({}, NAME, { opacity: dim }), "text-chrome", still)
+            ? sweep(node.name, Object.assign({}, NAME, { opacity: dim }), "text-chrome")
             : ui.text(node.name, NAME, { color: "text-chrome", opacity: dim });
         return indent(
             row,
@@ -1195,7 +1260,7 @@ function createSidebar(ctx, deps) {
                     compact([
                         ui.box(SLOT, [toggle(row.open, hot)]),
                         (row.working || row.background) && !row.asking
-                            ? shimmer("Ungrouped", NAME, "text-muted", still)
+                            ? sweep("Ungrouped", NAME, "text-muted")
                             : ui.text("Ungrouped", NAME, { color: "text-muted" }),
                         ui.spacer(),
                         ...groupEnd(row, hot, menu, label),
@@ -1278,7 +1343,7 @@ function createSidebar(ctx, deps) {
                 compact([
                     ui.box(SLOT, [toggle(row.open, hot, "server")]),
                     (row.working || row.background) && !row.asking
-                        ? shimmer(server.name(), Object.assign({}, NAME, { weight: "semibold" }), "text-chrome", still)
+                        ? sweep(server.name(), Object.assign({}, NAME, { weight: "semibold" }), "text-chrome")
                         : ui.text(server.name(), NAME, { color: "text-chrome", weight: "semibold" }),
                     !connected && ui.text("Not connected", META, { color: "text-faint", truncate: true, shrink: true, minW: 0 }),
                     ui.spacer(),
@@ -1359,6 +1424,15 @@ function createSidebar(ctx, deps) {
 
     /** @param {Row} row */
     function renderRow(row) {
+        building.clear();
+        const node = drawRow(row);
+        if (building.size > 0) beating.set(row.key, [...building]);
+        else beating.delete(row.key);
+        return node;
+    }
+
+    /** @param {Row} row */
+    function drawRow(row) {
         const hot = isHot(row.key);
         switch (row.kind) {
             case "session":
@@ -1598,6 +1672,12 @@ function createSidebar(ctx, deps) {
         // The grace period shows only while the Unread group does (the user's choice, 2026-12-23).
         return lines.concat(actions.showUnread() ? [unreadToggle(), graceItem()] : [unreadToggle()], [
             "separator",
+            {
+                title: "Sync animations",
+                icon: "outline-wave-audio",
+                checked: actions.syncAnimations(),
+                run: () => actions.toggleSyncAnimations(),
+            },
             { title: "Refresh", icon: "refresh", enabled: !actions.refreshing(), run: () => actions.refresh() },
         ]);
     }
@@ -1672,6 +1752,7 @@ function createSidebar(ctx, deps) {
     /** @param {View} view */
     function section(view) {
         still = !!view.reducedMotion;
+        syncAnimations();
         const list = rows();
         const archived = built.archived;
         const space = 6;
@@ -1694,7 +1775,14 @@ function createSidebar(ctx, deps) {
         }
         // A leaving session's row draws again as its wheel drains.
         const clock = Date.now();
-        const versions = list.map((row) => (isHot(row.key) ? "hot" : "") + (row.until !== undefined ? `:${Math.ceil((row.until - clock) / 1000)}` : ""));
+        const versions = list.map((row) => {
+            const kinds = beating.get(row.key);
+            return (
+                (isHot(row.key) ? "hot" : "") +
+                (row.until !== undefined ? `:${Math.ceil((row.until - clock) / 1000)}` : "") +
+                (kinds ? `~${kinds.map((kind) => beats[kind]).join(",")}` : "")
+            );
+        });
         // Each view is its own list in its own box. Switching swaps one for the other, fading the new one in at its
         // top, instead of one list animating rows out and in and changing its groups in place. The first draw doesn't
         // fade.
@@ -1735,7 +1823,7 @@ function createSidebar(ctx, deps) {
         render: (view) =>
             ui.col({ key: "sg-section", w: "full", gap: 6 }, [
                 view.Memo("sg-toolbar", `${changed.Version()}:${search.Version()}:${view.dark}`, toolbar),
-                view.Memo("sg-body", `${changed.Version()}:${hover.Version()}:${countdown.Version()}:${view.dark}:${!!view.reducedMotion}`, () => section(view)),
+                view.Memo("sg-body", `${changed.Version()}:${hover.Version()}:${countdown.Version()}:${beat.Version()}:${view.dark}:${!!view.reducedMotion}`, () => section(view)),
             ]),
         /** Puts the keyboard in the search field. */
         focusSearch: () => search.Focus(),

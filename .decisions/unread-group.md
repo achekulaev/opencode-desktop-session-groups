@@ -3,7 +3,8 @@
 2026-12-22. The user's choices.
 
 The toolbar's Refresh button gave way to a ⋮ button whose menu holds **Show Unread** or **Hide Unread**, then
-**Refresh**. The menu is for more features later. While a newer version of the plugin is out, **Update Session
+**Sync animations** (see [Sync animations](sync-animations.md)) and **Refresh**. The menu is for more features later.
+While a newer version of the plugin is out, **Update Session
 groups** heads it and a dot sits on the button: see [Updates from the section](plugin-updates.md). The icon is the
 plugin's own `gui/icons/dots-vertical.svg`: the
 app only has `outline-dots`, the horizontal ⋯, and the user wanted ⋮. The item has the app's `notifications` icon,

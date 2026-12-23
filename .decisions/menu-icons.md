@@ -9,7 +9,8 @@ own icons, and not the app's, such as `archive` or `trash`. Desktop 2.6.6 draws 
 
 - **Ticks:** `MenuEntry.checked` draws a tick at the right end of the item, not in front of it. The user didn't want
   one for Show Unread (2026-12-22): the item says **Show Unread** or **Hide Unread** instead, with an icon. The
-  Unread grace period submenu ticks the one picked, as the user asked (2026-12-23).
+  Unread grace period submenu ticks the one picked, as the user asked (2026-12-23). So does **Sync animations** while
+  it's on, with an icon in front too (2026-12-23).
 - **Submenus** (2026-12-23, Desktop 2.6.7): `MenuEntry.children` opens a submenu beside the item, with a chevron at its
   end. The item itself draws no icon, not the app's (`settings-gear`) nor the plugin's (`clock`), and its title starts
   where the other items' icons do, so it doesn't line up with their titles. A probe in the ⋮ menu showed it: the

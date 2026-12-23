@@ -29,6 +29,7 @@ const GRACE_MINUTES = Object.freeze([15, 5, 1, 0]);
  *   run, are unread or wait for an answer.
  * @property {number} unreadGrace How many minutes a session you read stays in the Unread group once you leave it, one
  *   of `GRACE_MINUTES`. 0 takes it out as you leave it.
+ * @property {boolean} syncAnimations Spinners, sweeps and pulses each move in step with the others of their kind.
  * @property {Record<string, ServerPrefsValue>} servers Every other server's collapsed groups and unread marks, by key.
  * @property {string[]} collapsedServers Server sections shown collapsed, by key, while the section lists several.
  * @property {number} height The most the section's list takes, in points, before it scrolls.
@@ -45,6 +46,7 @@ const initialPrefs = () => ({
     showArchived: false,
     showUnread: false,
     unreadGrace: 5,
+    syncAnimations: false,
     servers: {},
     collapsedServers: [],
     height: HEIGHT.initial,
@@ -73,6 +75,7 @@ function normalize(value) {
         showArchived: value.showArchived === true,
         showUnread: value.showUnread === true,
         unreadGrace: GRACE_MINUTES.includes(value.unreadGrace) ? value.unreadGrace : base.unreadGrace,
+        syncAnimations: value.syncAnimations === true,
         servers,
         collapsedServers: strings(value.collapsedServers),
         height: Math.min(HEIGHT.max, Math.max(HEIGHT.min, Math.round(height))),
