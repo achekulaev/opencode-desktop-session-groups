@@ -201,6 +201,8 @@ function liveServer(extra = {}) {
     }, extra);
     /** @type {{ method: string, path: string, body: any }[]} */
     const requests = [];
+    /** Background jobs running on the server. @type {any[]} */
+    const jobs = [];
     /** @type {Record<string, ReturnType<typeof signal>>} */
     const events = {};
     const Server = {
@@ -208,6 +210,7 @@ function liveServer(extra = {}) {
         OnEvent: (/** @type {string} */ prefix) => (events[prefix] = events[prefix] || signal()),
         RequestAsync: async (/** @type {string} */ method, /** @type {string} */ path, /** @type {any} */ body) => {
             requests.push({ method, path, body });
+            if (path === "/api/experimental/job?status=running") return ok({ data: jobs });
             const parent = /^\/api\/session\?parentID=([^&]+)/.exec(path);
             if (parent) {
                 const id = decodeURIComponent(parent[1]);
@@ -234,7 +237,7 @@ function liveServer(extra = {}) {
         Changed: signal(),
         Current: () => "local",
     };
-    return { services: { Server, Servers }, requests, events };
+    return { services: { Server, Servers }, requests, events, jobs };
 }
 
 test("the live sidebar loads sessions and groups, follows events and moves dropped sessions", async () => {
@@ -425,6 +428,58 @@ test("a group shows a spinner while a session inside it runs, subgroups included
     assert.ok(spins("Client"), "collapsed, Client shows its session's spinner");
     pressRow(host, "Work");
     assert.ok(spins("Work"), "collapsed, Work shows its subgroup's spinner");
+});
+
+test("a session whose agent is done but whose background work still runs pulses its dot and sweeps its title", async () => {
+    const server = liveServer();
+    server.jobs.push({ id: "sh_1", sessionID: "ses_1", kind: "shell", status: "running", title: "gh run watch", time: { started: Date.now() } });
+    const host = load({ services: server.services });
+    await flush();
+    /** @param {string} title */
+    const rowOf = (title) => {
+        const { rows } = host.section();
+        return rows[lines(rows).findIndex((line) => line.startsWith(title))];
+    };
+    /** @param {any} row @param {string} kind */
+    const looping = (row, kind) => find(row, (item) => item.props && typeof item.props.loop === "string" && item.props.loop.startsWith(`${kind}:`));
+    /** @param {string} sessionID @param {string} id @param {string} status */
+    const job = (sessionID, id, status) =>
+        server.events["experimental.job."].Fire({ type: "experimental.job.updated", data: { info: { id, sessionID, kind: "shell", status } }, serverId: "local" });
+
+    // Read, with its job from the server's list: its gray dot pulses and its title sweeps, but nothing spins.
+    let row = rowOf("Fix the login bug");
+    const pulse = looping(row, "blink");
+    assert.equal(pulse.props.label, "Background work still running");
+    assert.equal(pulse.children[0].props.fill, "text-faint");
+    assert.ok(looping(row, "slide"), "its title sweeps");
+    assert.ok(!find(row, (item) => item.type === "loader"));
+    assert.ok(find(row, (item) => item.type === "frame").props.help.endsWith("Background work still running"));
+    // Collapsed, its group's name sweeps, but its count stays: no spinner takes its place.
+    pressRow(host, "Work");
+    row = rowOf("Work");
+    assert.ok(looping(row, "slide"));
+    assert.ok(!find(row, (item) => item.type === "loader"));
+    assert.ok(find(row, (item) => item.type === "text" && item.content === "1"));
+    pressRow(host, "Work");
+    // An unread session's dot pulses in the unread colour.
+    job("ses_2", "sh_2", "running");
+    assert.equal(looping(rowOf("Explore the code"), "blink").children[0].props.fill, "accent");
+    // While its agent runs, it shows its spinner, as without background work.
+    server.events["session."].Fire({ type: "session.execution.started", data: { sessionID: "ses_2" }, serverId: "local" });
+    row = rowOf("Explore the code");
+    assert.ok(find(row, (item) => item.type === "loader"));
+    assert.ok(!looping(row, "blink"));
+    // Once the work ends, the dot holds still and the title stops sweeping.
+    job("ses_1", "sh_1", "completed");
+    row = rowOf("Fix the login bug");
+    assert.ok(!looping(row, "blink"));
+    assert.ok(!looping(row, "slide"));
+    // With reduced motion, the dot holds still, darker than an idle one.
+    host.view.reducedMotion = true;
+    job("ses_1", "sh_3", "running");
+    const still = find(rowOf("Fix the login bug"), (item) => item.props && item.props.label === "Background work still running");
+    assert.equal(still.props.loop, undefined);
+    assert.equal(still.children[0].props.opacity, 1);
 });
 
 /** How tall the rows are, as the list lays them out: each holds the space above it. @param {any[]} rows */
@@ -693,19 +748,20 @@ test("the Unread group sits on top with what runs, is unread or waits, which sta
     const shown = lines(rows);
     const unread = unreadRows(rows).map((row) => texts(row)[0]);
     assert.equal(rows[0], unreadRows(rows)[0], "it's the first row");
-    // Waiting for your answer first, then running, then unread, each newest first. Release quickparse 1.0 waits for its
-    // subagent's answer.
+    // Waiting for your answer first, then running, then with background work running, then unread, each newest first.
+    // Release quickparse 1.0 waits for its subagent's answer.
     assert.deepEqual(unread, [
         "Unread",
         "Release quickparse 1.0",
         "Pick a feature flag service",
         "Upgrade React Native to 0.76",
         "Fix rounding in invoice totals",
+        "Deploy the docs site",
         "Add Apple Pay to checkout",
         "Move CI to GitHub Actions",
         "Triage new issues",
     ]);
-    assert.equal(texts(rows[0])[1], "7");
+    assert.equal(texts(rows[0])[1], "8");
     // They show in their own groups too, and read sessions don't show in Unread.
     assert.equal(shown.filter((line) => line.startsWith("Fix rounding in invoice totals")).length, 2);
     assert.ok(!unread.includes("Weekly dependency updates"));
@@ -742,7 +798,7 @@ test("the Unread group shows its count with no sweep, spinner or question mark i
                 assert.equal(find(row, (item) => item.type === "iconButton").props.icon, "outline-dots");
                 assert.ok(!badge(row), "the count gives way to the menu button");
             } else {
-                assert.equal(badge(row).content, "7");
+                assert.equal(badge(row).content, "8");
                 assert.ok(!find(row, (item) => item.type === "iconButton"));
             }
             const icon = hovered ? (collapsed ? "chevron-right" : "chevron-down") : "notifications";
@@ -844,7 +900,7 @@ test("a session read from the Unread group stays there, in its place, until anot
     pressRow(host, "Retry failed payment webhooks");
     await flush();
     assert.deepEqual(order(), before.filter((name) => name !== "Add Apple Pay to checkout"));
-    assert.equal(texts(unreadRows(host.section().rows)[0])[1], "6");
+    assert.equal(texts(unreadRows(host.section().rows)[0])[1], "7");
 });
 
 test("a waiting session's mark is a filled question mark, as big as the count in a group's count place", async () => {

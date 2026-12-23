@@ -21,7 +21,7 @@ const RPC_ID = "session-groups";
 
 /** The message for a server that doesn't run the plugin's server part. */
 const MISSING_MESSAGE =
-    "Install the plugin on that server too, with opencode plugin add opencode-desktop-session-groups, to keep groups, default folders and context there.";
+    "Install the plugin on that server too, with opencode plugin add opencode-desktop-session-groups@latest, to keep groups, default folders and context there.";
 
 const titleOf = (/** @type {string | undefined} */ title) => (title && title.trim()) || "Untitled session";
 
@@ -558,9 +558,11 @@ function createServer(env, key) {
     const running = new Set();
     /** Question forms waiting for an answer, by session. @type {Map<string, Set<string>>} */
     const forms = new Map();
+    /** Background jobs running now, such as shell commands, by the session that started them. @type {Map<string, Set<string>>} */
+    const jobs = new Map();
     let statusVersion = 0;
-    /** @type {{ key: string, working: Set<string>, asking: Set<string> }} */
-    let closures = { key: "", working: new Set(), asking: new Set() };
+    /** @type {{ key: string, working: Set<string>, asking: Set<string>, background: Set<string> }} */
+    let closures = { key: "", working: new Set(), asking: new Set(), background: new Set() };
 
     const statusChanged = () => {
         statusVersion++;
@@ -585,11 +587,11 @@ function createServer(env, key) {
         return found;
     }
 
-    /** Sessions that run, or whose subagents do, and ones waiting for an answer, or whose subagents are. */
+    /** Sessions that run, or whose subagents do, ones waiting for an answer, and ones with background jobs, or whose subagents are. */
     function closure() {
         const digest = `${statusVersion}:${subVersion}`;
         if (closures.key === digest) return closures;
-        closures = { key: digest, working: withParents(running), asking: withParents(forms.keys()) };
+        closures = { key: digest, working: withParents(running), asking: withParents(forms.keys()), background: withParents(jobs.keys()) };
         return closures;
     }
 
@@ -599,8 +601,15 @@ function createServer(env, key) {
     /** The session, root or subagent, or one of its subagents waits for the user's answer. @param {string} id */
     const asking = (id) => closure().asking.has(id);
 
-    /** Reads which sessions run and wait for answers now, as on each new connection. */
+    /**
+     * The session, root or subagent, or one of its subagents has background work running, such as a shell command,
+     * even while its agent is done. @param {string} id
+     */
+    const background = (id) => closure().background.has(id);
+
+    /** Reads which sessions run, wait for answers and have background jobs now, as on each new connection. */
     async function loadStatus() {
+        task.spawn(loadJobs);
         try {
             const answer = await request("GET", "/api/session/active");
             const ids = Object.keys((answer && answer.data) || {});
@@ -630,6 +639,36 @@ function createServer(env, key) {
         }
     }
 
+    /**
+     * Notes a background job as the server last described it: running, or done. Returns whether that changed anything.
+     * @param {any} job
+     */
+    function applyJob(job) {
+        if (!job || typeof job.id !== "string" || typeof job.sessionID !== "string") return false;
+        const set = jobs.get(job.sessionID);
+        if (job.status !== "running") {
+            if (!set || !set.delete(job.id)) return false;
+            if (set.size === 0) jobs.delete(job.sessionID);
+            return true;
+        }
+        if (set && set.has(job.id)) return false;
+        jobs.set(job.sessionID, (set || new Set()).add(job.id));
+        if (!byId.has(job.sessionID)) task.spawn(trace, job.sessionID);
+        return true;
+    }
+
+    /** Reads the background jobs running now. Their API is experimental: on a server without it, none show. */
+    async function loadJobs() {
+        try {
+            const answer = await request("GET", "/api/experimental/job?status=running");
+            jobs.clear();
+            for (const job of (answer && answer.data) || []) applyJob(job);
+            statusChanged();
+        } catch (_) {
+            // Unreachable, or a server without background jobs; the next connection reads again.
+        }
+    }
+
     // ---- Events ------------------------------------------------------------------------------------------------------
 
     /**
@@ -641,6 +680,10 @@ function createServer(env, key) {
         if (!data || typeof data !== "object") return;
         if (type === "rpc.session-groups.changed") {
             if (settings.wanted) task.spawn(loadSettings);
+            return;
+        }
+        if (type === "experimental.job.updated") {
+            if (applyJob(data.info)) statusChanged();
             return;
         }
         const id = data.sessionID;
@@ -699,6 +742,7 @@ function createServer(env, key) {
                 if (byId.delete(id)) notify();
                 running.delete(id);
                 forms.delete(id);
+                jobs.delete(id);
                 return forgetSub(id);
             // These add to a session without starting a run.
             case "session.shell.started":
@@ -840,6 +884,7 @@ function createServer(env, key) {
         writer,
         working,
         asking,
+        background,
         /** Sessions running on the server, as its events say. */
         running: () => running,
         onEvent,

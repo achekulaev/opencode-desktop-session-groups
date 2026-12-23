@@ -14,6 +14,9 @@ session rows under it show their own spinners: a second spinner on the group add
   it runs, subgroups included, only while it's collapsed" in `test/gui.test.cjs`.
 - **Not affected:** a session row still shows a spinner while one of its subagents runs, whether they're shown or
   not, as in 0.7.
+- **Background work** (2026-12-23, the user's choice): while something inside only has background work running, a
+  collapsed group, Ungrouped or server row sweeps its name but keeps its count. See
+  [Background work pulses the dot](background-work.md).
 - **On hover** (2026-12-21, the user's choice): a group, Ungrouped or server row shows only its `⋯` menu button in
   the count's place, as a session shows its menu in place of its time. It used to keep the count next to the button.
   A row with no menu, such as an active group that only holds archived sessions in the Archive view, keeps showing

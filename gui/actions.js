@@ -537,6 +537,8 @@ function createServerActions(shared, server, prefs) {
         working: (id) => server.working(id),
         /** @param {string} id */
         asking: (id) => server.asking(id),
+        /** Background work, such as a shell command, runs in the session or a subagent under it. @param {string} id */
+        background: (id) => server.background(id),
         /** At least one session is working, other than waiting for an answer. */
         anyWorking: () => index.entries().some((entry) => server.working(entry.id) && !server.asking(entry.id)),
         /** @param {string} id */

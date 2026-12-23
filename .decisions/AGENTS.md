@@ -12,6 +12,7 @@ one way and not another. Read this index when a session starts, then only the de
 | [Menu icons draw from Desktop 2.6.6](menu-icons.md) | Changing a menu, or a menu shows no icons or a tick |
 | [A field needs its own memo](editor-fields-need-their-own-memo.md) | Adding or changing a `ui.field`, or a `view.Memo` around one |
 | [The running sweep](running-sweep.md) | Changing how running rows look, or using `ui.shimmer` or a `slide` loop |
+| [Background work pulses the dot](background-work.md) | Changing how running, idle or unread sessions look, or using the server's background jobs |
 | [A group's spinner shows only while it's collapsed](group-status-only-collapsed.md) | Changing when a group, Ungrouped or server row shows a spinner, question mark, sweep, count or menu button |
 | [Title colours](title-colours.md) | Changing a session's or subagent's title or time colour, or a title's weight |
 | [Subagents are listed newest first](subagent-order.md) | Changing the order of a session's subagents |

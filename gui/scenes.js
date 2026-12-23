@@ -34,6 +34,7 @@ const { withAncestors } = require("./groups");
  * @property {Ago} ago
  * @property {boolean} [running]
  * @property {boolean} [asking] Waiting for your answer to a question, which marks every session above it too.
+ * @property {boolean} [background] Background work, such as a shell command, still runs, which marks every session above it too.
  * @property {DemoSubagent[]} [subagents] In the order they started. The sidebar lists them newest first, by `ago`.
  */
 
@@ -43,6 +44,8 @@ const { withAncestors } = require("./groups");
  * @property {string} [group] Its group's path. Without one, it's in Ungrouped.
  * @property {Ago} ago
  * @property {DemoState} [state]
+ * @property {boolean} [background] Background work, such as a shell command, still runs after its last run. While it
+ *     isn't running, a pulsing dot and a sweeping title.
  * @property {boolean} [archived]
  * @property {string} [directory] The folder it runs in, which search shows. Defaults to where new sessions in its group start.
  * @property {DemoSubagent[]} [subagents] In the order they started. The sidebar lists them newest first, by `ago`.
@@ -143,6 +146,7 @@ const world = {
         { title: "Gift card checkout", group: "Acme Store/Holiday sale", ago: "7w", archived: true },
 
         { title: "Triage new issues", group: "Open source", ago: "1h", state: "unread" },
+        { title: "Deploy the docs site", group: "Open source", ago: "5m", background: true },
         {
             title: "Release quickparse 1.0",
             group: "Open source",
@@ -254,7 +258,7 @@ const scenes = [
     {
         id: "unread",
         title: "Unread",
-        description: "The Unread group on top: running, unread and waiting sessions, which stay in their own groups too",
+        description: "The Unread group on top: running, waiting and unread sessions, and one with background work, which stay in their own groups too",
         world,
         current: "Weekly dependency updates",
         collapsed: ["Acme Store/Mobile app", "Open source", "Research"],

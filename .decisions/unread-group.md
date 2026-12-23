@@ -13,7 +13,9 @@ With Show Unread on (the `showUnread` pref, off by default), each server's tree 
   groups too, so they show twice: the user picked that over moving them out. It hides while it holds nothing, while
   searching and in the Archive view.
 - **Order:** waiting for an answer, then running, then unread, each newest first. The user asked for this; it isn't
-  the groups' order, which puts unread with waiting. See `unreadRank` in `serverView` in `gui/sidebar.js`.
+  the groups' order, which puts unread with waiting. See `unreadRank` in `serverView` in `gui/sidebar.js`. From
+  2026-12-23 (the user's choice), sessions with background work still running come between running and unread: see
+  [Background work pulses the dot](background-work.md).
 - **Its row:** the `notifications` icon, a chevron on hover, and its count. No sweep, spinner or question mark takes
   the count's place, since something in it nearly always runs. Collapsed, the count turns the unread colour while it
   hides something unread, as a group's does. It folds with `UNREAD` in the `collapsed` prefs. See `unreadRow`.

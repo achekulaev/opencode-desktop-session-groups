@@ -22,18 +22,20 @@ projects, and keep finished work out of that list without losing it.
   on. Drag a session onto a group by its `⠿` handle to move it.
 - **Status at a glance.** A spinner marks running sessions, and a dot marks sessions that finished since you last
   opened them, as in OpenCode's session list, with their titles bold. A session waiting for your answer to a question
-  shows a question mark instead, with its title bold like an unread one. A collapsed group sums up what's inside it,
-  subgroups included: a question mark or spinner takes its count's place while something in it waits or runs, and its
-  count turns the unread colour while something in it is unread.
+  shows a question mark instead, with its title bold like an unread one. A session whose agent is done but whose
+  background work, such as a shell command, still runs shows its dot pulsing, with its title sweeping as a running
+  one's does. A collapsed group sums up what's inside it, subgroups included: a question mark or spinner takes its
+  count's place while something in it waits or runs, and its count turns the unread colour while something in it is
+  unread.
 - **What needs you comes first.** Inside each group, sessions waiting for your answer and unread ones are listed
-  first, then running ones, then the rest, each newest first. The time on each row is when the session last did
-  something: a run started or finished. It's dark and bold for the first 5 minutes, dark until 15 and a little
-  lighter for the rest of the day, so what you just worked on is easy to spot. It fades once it shows a date, a
-  week on. The title takes the time's colour, though it stays dark while it's open, running, unread or waiting for
-  your answer.
+  first, then running ones and ones with background work, then the rest, each newest first. The time on each row is
+  when the session last did something: a run started or finished. It's dark and bold for the first 5 minutes, dark
+  until 15 and a little lighter for the rest of the day, so what you just worked on is easy to spot. It fades once it
+  shows a date, a week on. The title takes the time's colour, though it stays dark while it's open, running, unread or
+  waiting for your answer.
 - **An Unread group on top.** Turn on **Show Unread** in the section's ⋮ menu, and an Unread group sits above your
-  groups with every session that's waiting for your answer, running or unread, while there are any. They stay in their
-  own groups too.
+  groups with every session that's waiting for your answer, running, working in the background or unread, while there
+  are any. They stay in their own groups too.
 - **Subagents on demand.** A session that started subagents gets a chevron on hover. Click it to list them under the
   session, as running or idle. They stay hidden until you do, and the subagent you're reading always shows.
 - **A folder for each group.** Give a group a default folder, and its new sessions start there.
@@ -147,7 +149,7 @@ the section still lists that server's sessions in their groups, but it can't cre
   read** clears both kinds.
 - **The Unread group:** **Show Unread** in the ⋮ menu at the top of the section puts an Unread group above each
   server's groups, and **Hide Unread**, there or in the Unread group's own `⋯` menu, takes it away. It lists sessions waiting for your answer first, then running
-  ones, then unread ones, each newest first, and hides while there are none. A session you open from it stays there,
+  ones, then ones with background work still running, then unread ones, each newest first, and hides while there are none. A session you open from it stays there,
   where it was, until you open another one, so its row doesn't move from under the pointer. Its sessions show without
   their subagents, and you can drag them onto a group. It doesn't show while you search, or in the Archive view.
 - **Refresh:** **Refresh** in the ⋮ menu loads every server's sessions and groups again.

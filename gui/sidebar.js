@@ -65,6 +65,8 @@ const HANDLE = Object.freeze({ w: 16, h: 20, shrink: false, cursor: "grab", help
 const HANDLE_BOX = Object.freeze({ w: 16, h: 20, center: true });
 const DOT = Object.freeze({ w: 7, h: 7, radius: 3.5 });
 const IDLE = Object.freeze({ w: 6, h: 6, radius: 3, fill: "text-faint", opacity: 0.35 });
+/** A dot's pulse while background work runs on after the agent is done: down to almost gone and back. */
+const PULSE = "blink:1.73:0.08";
 /** @param {UiIconButtonProps} props */
 const tool = (props) => ui.iconButton(Object.assign({ size: "small", variant: "ghost", shrink: false }, props));
 
@@ -364,8 +366,13 @@ function createSidebar(ctx, deps) {
         const line = here ? lineOf(here) : undefined;
         if (line) line.line.forEach((id) => pinned.add(id));
 
-        /** Waiting for an answer and unread first, then running, then the rest, each as its row shows it. @param {SessionEntry} entry */
-        const rank = (entry) => (server.asking(entry.id) ? 0 : server.working(entry.id) ? 1 : server.unread(entry) ? 0 : 2);
+        /**
+         * Waiting for an answer and unread first, then running or with background work running, then the rest, each as
+         * its row shows it.
+         * @param {SessionEntry} entry
+         */
+        const rank = (entry) =>
+            server.asking(entry.id) ? 0 : server.working(entry.id) ? 1 : server.unread(entry) ? 0 : server.background(entry.id) ? 1 : 2;
 
         /** @param {string} path */
         const groupMatches = (path) =>
@@ -418,13 +425,21 @@ function createSidebar(ctx, deps) {
         const ownAsking = (node) => node.sessions.some((entry) => server.asking(entry.id));
         /** @param {GroupNode} node @returns {boolean} */
         const anyAsking = (node) => ownAsking(node) || node.groups.some(anyAsking);
+        /** @param {GroupNode} node */
+        const ownBackground = (node) => node.sessions.some((entry) => server.background(entry.id));
+        /** @param {GroupNode} node @returns {boolean} */
+        const anyBackground = (node) => ownBackground(node) || node.groups.some(anyBackground);
 
         const empty = tree.roots.length === 0 && tree.ungrouped.length === 0;
 
-        /** Runs, is unread or waits for an answer: what the Unread group holds. @param {SessionEntry} entry */
-        const pending = (entry) => server.asking(entry.id) || server.working(entry.id) || server.unread(entry);
-        /** The Unread group lists waiting for an answer first, then running, then unread. @param {SessionEntry} entry */
-        const unreadRank = (entry) => (server.asking(entry.id) ? 0 : server.working(entry.id) ? 1 : 2);
+        /** Runs, has background work running, is unread or waits for an answer: what the Unread group holds. @param {SessionEntry} entry */
+        const pending = (entry) => server.asking(entry.id) || server.working(entry.id) || server.background(entry.id) || server.unread(entry);
+        /**
+         * The Unread group lists waiting for an answer first, then running, then with background work running, then
+         * unread.
+         * @param {SessionEntry} entry
+         */
+        const unreadRank = (entry) => (server.asking(entry.id) ? 0 : server.working(entry.id) ? 1 : server.background(entry.id) ? 2 : 3);
         /**
          * The Unread group's sessions, each kind newest first, with the session kept there while you read it. Only in
          * the active list, and not while searching: the results show every match in its group.
@@ -446,6 +461,7 @@ function createSidebar(ctx, deps) {
             unread: tree.roots.some(anyUnread) || tree.ungrouped.some(shownUnread),
             working: tree.roots.some(anyWorking) || tree.ungrouped.some((entry) => server.working(entry.id)),
             asking: tree.roots.some(anyAsking) || tree.ungrouped.some((entry) => server.asking(entry.id)),
+            background: tree.roots.some(anyBackground) || tree.ungrouped.some((entry) => server.background(entry.id)),
         });
 
         /** @param {Row[]} rows @param {string} parent @param {number} depth */
@@ -481,6 +497,7 @@ function createSidebar(ctx, deps) {
                 count: node.count,
                 working: !open && anyWorking(node),
                 asking: !open && anyAsking(node),
+                background: !open && anyBackground(node),
                 // A collapsed group hides its rows, so its count shows when anything inside is unread.
                 unread: !open && anyUnread(node),
             });
@@ -504,6 +521,7 @@ function createSidebar(ctx, deps) {
                 collapseKey: viewKey(UNGROUPED),
                 working: !open && list.some((entry) => server.working(entry.id)),
                 asking: !open && list.some((entry) => server.asking(entry.id)),
+                background: !open && list.some((entry) => server.background(entry.id)),
                 unread: !open && list.some(shownUnread),
             });
             if (open) for (const entry of list) pushSession(rows, entry, 1);
@@ -581,6 +599,7 @@ function createSidebar(ctx, deps) {
                 count: sum.count,
                 working: !open && sum.working,
                 asking: !open && sum.asking,
+                background: !open && sum.background,
                 unread: !open && sum.unread,
             });
             if (!open) return;
@@ -656,16 +675,28 @@ function createSidebar(ctx, deps) {
             ui.text("?", { size: Math.round(size * 0.72), weight: "bold", lineHeight: size, noWrap: true, color: "text-on-accent" }),
         ]);
 
-    /** Under the folder: a question mark while waiting for an answer, a spinner while working, else a dot. */
-    function statusMark(/** @type {{ asking: boolean, working: boolean, unread?: boolean, failed?: boolean }} */ state) {
+    /**
+     * A dot that pulses, `size` across, while background work runs on after the agent is done. With reduced motion it
+     * holds still, darker than an idle dot.
+     * @param {{ w: number, h: number }} size @param {UiNode} dot @param {string} label
+     */
+    const pulse = (size, dot, label) =>
+        ui.box({ w: size.w, h: size.h, shrink: false, role: "img", label }, still ? {} : { loop: PULSE }, [dot]);
+
+    /**
+     * Under the folder: a question mark while waiting for an answer, a spinner while working, else a dot, which pulses
+     * while background work, such as a shell command, runs on after the agent is done.
+     */
+    function statusMark(/** @type {{ asking: boolean, working: boolean, background?: boolean, unread?: boolean, failed?: boolean }} */ state) {
         if (state.asking) return askingMark(14);
         if (state.working) return ui.loader({ size: 14, label: "Working" });
-        if (state.unread)
-            return ui.box(DOT, {
-                fill: state.failed ? "status-danger" : "accent",
-                role: "img",
-                label: state.failed ? "Unread, failed" : "Unread",
-            });
+        if (state.unread) {
+            const fill = state.failed ? "status-danger" : "accent";
+            const label = state.failed ? "Unread, failed" : "Unread";
+            if (state.background) return pulse(DOT, ui.box(DOT, { fill }), `${label}, background work still running`);
+            return ui.box(DOT, { fill, role: "img", label });
+        }
+        if (state.background) return pulse(IDLE, ui.box(IDLE, { opacity: 1 }), "Background work still running");
         return ui.box(IDLE);
     }
 
@@ -742,21 +773,25 @@ function createSidebar(ctx, deps) {
         const selected = id === row.here;
         const asking = server.asking(id);
         const working = server.working(id) && !asking;
+        // Background work, such as a shell command, runs on after the agent is done: its title sweeps, its dot pulses.
+        const background = !asking && !working && server.background(id);
         const unread = server.unread(entry);
         const subagents = server.data.subagents;
         const dim = entry.archived && !selected && !row.archiveView ? 0.5 : 1;
         const lines = sessionMenu(server, entry);
         const label = "Session actions";
         const color = selected || unread || asking ? "text-chrome" : recency(entry.updated, now).color;
-        const title = working
-            ? shimmer(entry.title, Object.assign({}, TITLE, { opacity: dim }), "text-chrome", still)
-            : ui.text(entry.title, TITLE, unread || asking ? { color, opacity: dim, weight: "semibold" } : { color, opacity: dim });
+        const title =
+            working || background
+                ? shimmer(entry.title, Object.assign({}, TITLE, { opacity: dim }, background && unread ? { weight: "semibold" } : {}), "text-chrome", still)
+                : ui.text(entry.title, TITLE, unread || asking ? { color, opacity: dim, weight: "semibold" } : { color, opacity: dim });
         const hint = [
             entry.title,
             entry.directory,
             row.inUnread && (entry.group ? `In ${groups.displayPath(entry.group)}` : "Ungrouped"),
             entry.archived && "Archived",
             asking && "Waiting for your answer",
+            background && "Background work still running",
         ]
             .filter(Boolean)
             .join("\n");
@@ -775,7 +810,7 @@ function createSidebar(ctx, deps) {
                 ui.box(SLOT, { opacity: dim }, [
                     hot && subagents.has(id) && !row.inUnread
                         ? expandButton(row.key, server, id)
-                        : statusMark({ asking, working, unread, failed: entry.failed }),
+                        : statusMark({ asking, working, background, unread, failed: entry.failed }),
                 ]),
                 title,
                 row.searching && ui.text(groups.basename(entry.directory), PROJECT, { opacity: dim }),
@@ -842,9 +877,14 @@ function createSidebar(ctx, deps) {
         const selected = id === row.here;
         const asking = server.asking(id);
         const working = server.working(id) && !asking;
-        const title = working
-            ? shimmer(entry.title, TITLE, "text-chrome", still)
-            : ui.text(entry.title, TITLE, { color: selected ? "text-chrome" : recency(entry.updated, now).color });
+        const background = !asking && !working && server.background(id);
+        const title =
+            working || background
+                ? shimmer(entry.title, TITLE, "text-chrome", still)
+                : ui.text(entry.title, TITLE, { color: selected ? "text-chrome" : recency(entry.updated, now).color });
+        const hint = [entry.title, entry.directory, asking && "Waiting for your answer", background && "Background work still running"]
+            .filter(Boolean)
+            .join("\n");
         return indent(
             row,
             frame(
@@ -852,14 +892,14 @@ function createSidebar(ctx, deps) {
                 Object.assign(
                     {
                         label: entry.title,
-                        help: `${entry.title}\n${entry.directory}${asking ? "\nWaiting for your answer" : ""}`,
+                        help: hint,
                         onPress: () => server.open(id),
                     },
                     selected ? SELECTED : {},
                 ),
                 [
                     ui.box(SLOT, [
-                        hot && server.data.subagents.has(id) ? expandButton(row.key, server, id) : statusMark({ asking, working }),
+                        hot && server.data.subagents.has(id) ? expandButton(row.key, server, id) : statusMark({ asking, working, background }),
                     ]),
                     title,
                     ui.text(age(entry.updated, now, App.Locale()), META, recency(entry.updated, now)),
@@ -899,7 +939,8 @@ function createSidebar(ctx, deps) {
         const lines = groupMenu(server, path, archived, row.archiveView === true);
         const label = "Group actions";
         const menu = lines.length > 0 ? () => void openMenu(row.key, label, lines, menuAt(row.key)) : undefined;
-        const busy = row.working && !row.asking;
+        // Its name sweeps while something inside runs, or has background work running, but nothing waits for an answer.
+        const busy = (row.working || row.background) && !row.asking;
         const name = busy
             ? shimmer(node.name, Object.assign({}, NAME, { opacity: dim }), "text-chrome", still)
             : ui.text(node.name, NAME, { color: "text-chrome", opacity: dim });
@@ -961,7 +1002,7 @@ function createSidebar(ctx, deps) {
                     ),
                     compact([
                         ui.box(SLOT, [toggle(row.open, hot)]),
-                        row.working && !row.asking
+                        (row.working || row.background) && !row.asking
                             ? shimmer("Ungrouped", NAME, "text-muted", still)
                             : ui.text("Ungrouped", NAME, { color: "text-muted" }),
                         ui.spacer(),
@@ -989,7 +1030,7 @@ function createSidebar(ctx, deps) {
                 row,
                 {
                     label: "Unread",
-                    help: "Sessions that are running, unread or waiting for your answer. They're in their own groups too.",
+                    help: "Sessions that are running, have background work running, are unread or wait for your answer. They're in their own groups too.",
                     onPress: () => server.toggleCollapsed(row.collapseKey),
                     onContextMenu: (/** @type {UiEvent} */ event) => void openMenu(row.key, label, lines, pointAt(event)),
                 },
@@ -1041,7 +1082,7 @@ function createSidebar(ctx, deps) {
                 ),
                 compact([
                     ui.box(SLOT, [toggle(row.open, hot, "server")]),
-                    row.working && !row.asking
+                    (row.working || row.background) && !row.asking
                         ? shimmer(server.name(), Object.assign({}, NAME, { weight: "semibold" }), "text-chrome", still)
                         : ui.text(server.name(), NAME, { color: "text-chrome", weight: "semibold" }),
                     !connected && ui.text("Not connected", META, { color: "text-faint", truncate: true, shrink: true, minW: 0 }),

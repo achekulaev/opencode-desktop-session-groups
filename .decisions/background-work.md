@@ -1,0 +1,33 @@
+# Background work pulses the dot
+
+2026-12-23. How it looks is the user's choice; how it's found was found with a probe row.
+
+A session whose agent is done, but whose background work still runs, shows its dot pulsing and its title sweeping.
+Background work is a shell command started in the background or moved there after its timeout, a code-mode script,
+an image or video being made, or a background subagent. A running session looks as before, with its spinner, whatever
+runs in its background: the pulse is only for sessions that would otherwise look stopped.
+
+- **The dot:** the gray dot at full `text-faint`, fading to almost gone and back (`PULSE`, `blink:1.73:0.08`, on a box
+  around the dot). The user asked for "almost gone": at first it faded only to the idle dot's 0.35. An unread session's
+  blue or red dot pulses instead, and its title stays bold. With reduced motion the dot holds still, darker than an
+  idle one. See `pulse` and `statusMark` in `gui/sidebar.js`.
+- **Elsewhere:** in the Unread group, after the running sessions and before the unread ones. In its own group it sorts
+  with the running sessions. A collapsed group, Ungrouped or server row sweeps its name but keeps its count: no spinner.
+  Subagents pulse the same way.
+- **How it's known:** the session itself says nothing. Its record says its last run succeeded, and
+  `/api/session/active` doesn't list it, just as for a stopped session. Background work is in the server's
+  experimental job API, which the app uses for its activity chip: `GET /api/experimental/job?status=running` lists the
+  running jobs, each with the `sessionID` that owns it, `kind` and `title`. The `experimental.job.updated` event
+  carries `{ info: job }` as a job starts and ends (`completed`, `error` or `cancelled`). See `jobs`, `applyJob`,
+  `loadJobs` and `background` in `gui/server.js`. As with `working`, a session also counts when a subagent under it has
+  a job.
+- **Long-lived work:** a dev server started in the background keeps its session pulsing until it stops.
+- **From the shell:** `curl` gets 401 from the app's server. The app's own CLI signs in for you:
+  `"~/Library/Application Support/rune-opencode.stable/cli/<version>/opencode-cli" api GET "/api/experimental/job?status=running"`.
+
+## If the app changes it
+
+The API is experimental and may change without notice. If nothing pulses any more, check the job endpoint and event in
+`node_modules/@opencode/protocol/dist/groups/job.js` and `node_modules/@opencode/schema/dist/event-manifest.d.ts` after
+updating `@opencode/plugin`, and the list with the CLI above. A server without it answers an error, which `loadJobs`
+ignores, so sessions just don't pulse there.

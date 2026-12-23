@@ -60,6 +60,8 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
     const running = new Set();
     /** @type {Set<string>} */
     const waiting = new Set();
+    /** Sessions with background work running, such as a shell command. @type {Set<string>} */
+    const behind = new Set();
     /** @type {Set<string>} */
     const expanded = new Set();
     /** @param {string} title */
@@ -80,6 +82,7 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
             const above = line.concat([id]);
             if (subagent.running || subagent.asking) above.forEach((item) => running.add(item));
             if (subagent.asking) above.forEach((item) => waiting.add(item));
+            if (subagent.background) above.forEach((item) => behind.add(item));
             addSubagents(above, subagent.subagents || [], directory);
         }
     };
@@ -109,6 +112,7 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
         });
         if (busy) running.add(id);
         if (state === "asking") waiting.add(id);
+        if (session.background) behind.add(id);
         addSubagents([id], session.subagents || [], directory);
     }
     for (const title of scene.expanded || []) {
@@ -274,6 +278,8 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
         working: (id) => connected && running.has(id),
         /** @param {string} id */
         asking: (id) => connected && waiting.has(id),
+        /** @param {string} id */
+        background: (id) => connected && behind.has(id),
         running: () => running,
         onEvent() {},
         // Only a `new` session or one made in the demo is empty, and nothing happens in either.
