@@ -239,6 +239,8 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
         isExpanded: (id, inUnread) => (inUnread ? expandedInUnread : expanded).has(id),
         /** @param {string} _id */
         probe: async (_id) => {},
+        /** @param {string} _id */
+        load: async (_id) => {},
         /** @param {string} id @param {boolean} [inUnread] */
         toggle(id, inUnread) {
             const set = inUnread ? expandedInUnread : expanded;

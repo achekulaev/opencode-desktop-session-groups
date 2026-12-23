@@ -467,7 +467,8 @@ function createSidebar(ctx, deps) {
         /**
          * What lists under a session: while it's expanded, its background jobs, then its subagents, each newest first.
          * Collapsed, only the subagents on the way to the current one or to a search match. Under a session's copy in
-         * the Unread group, `inUnread`, it follows that copy's own expanding, and nothing shows while it's collapsed.
+         * the Unread group, `inUnread`, it follows that copy's own expanding, lists only the subagents still going on,
+         * and shows nothing while it's collapsed.
          * @param {Row[]} rows @param {string} parent @param {number} depth @param {boolean} [inUnread]
          */
         function pushSubagents(rows, parent, depth, inUnread) {
@@ -477,7 +478,7 @@ function createSidebar(ctx, deps) {
                 for (const job of server.jobsOf(parent))
                     rows.push({ key: `${prefix}j\n${sessionKey(server.key, job.id)}`, height: ROW, kind: "job", server, job, depth });
             const all = subagents.childrenOf(parent);
-            const shown = open ? all : inUnread ? [] : all.filter((entry) => pinned.has(entry.id));
+            const shown = inUnread ? (open ? activeSubagents(server, parent) : []) : open ? all : all.filter((entry) => pinned.has(entry.id));
             for (const entry of shown) {
                 rows.push({ key: `${prefix}${sessionKey(server.key, entry.id)}`, height: ROW, kind: "subagent", server, entry, depth, here, inUnread });
                 pushSubagents(rows, entry.id, depth + 1, inUnread);
@@ -765,7 +766,12 @@ function createSidebar(ctx, deps) {
         /** @param {UiEvent} event */
         const onHover = (event) => {
             setHovered(key, !!event.entered);
-            if (event.entered && row.entry) void row.server.data.subagents.probe(row.entry.id);
+            if (!event.entered || !row.entry) return;
+            const { server, entry } = row;
+            // A copy in the Unread group lists only the subagents still going on, so it loads them all to tell which.
+            // Under a session that's done, nothing goes on.
+            if (!row.inUnread) void server.data.subagents.probe(entry.id);
+            else if (goingOn(server, entry.id)) void server.data.subagents.load(entry.id);
         };
         return ui.frame(FRAME, Object.assign({ key: `${key}\nframe`, onHover }, props), children);
     }
@@ -820,13 +826,15 @@ function createSidebar(ctx, deps) {
             ),
             compact([
                 ui.box(SLOT, { opacity: dim }, [
-                    hot && expandable(server, id)
+                    hot && expandable(server, id, row.inUnread)
                         ? expandButton(row.key, server, id, row.inUnread)
                         : statusMark({ asking, working, background, unread, failed: entry.failed }),
                 ]),
                 title,
                 row.searching && ui.text(groups.basename(entry.directory), PROJECT, { opacity: dim }),
-                hot && dragHandle(row, entry),
+                // The Unread group holds only copies, so a session is dragged from its group or Ungrouped (the user's
+                // choice, 2026-12-23).
+                hot && !row.inUnread && dragHandle(row, entry),
                 hot
                     ? menuButton(row.key, label, () => void openMenu(row.key, label, lines, menuAt(row.key)))
                     : ui.text(age(entry.updated, now, App.Locale()), META, Object.assign(recency(entry.updated, now), { opacity: dim })),
@@ -861,8 +869,19 @@ function createSidebar(ctx, deps) {
         );
     }
 
-    /** It has background jobs or subagents to list under it. @param {ServerActions} server @param {string} id */
-    const expandable = (server, id) => server.jobsOf(id).length > 0 || !!server.data.subagents.has(id);
+    /** The session, root or subagent, runs, waits for an answer or has background work running, itself or below it. @param {ServerActions} server @param {string} id */
+    const goingOn = (server, id) => server.working(id) || server.asking(id) || server.background(id);
+
+    /** The session's subagents its copy in the Unread group lists: the ones still going on. @param {ServerActions} server @param {string} id */
+    const activeSubagents = (server, id) => server.data.subagents.childrenOf(id).filter((entry) => goingOn(server, entry.id));
+
+    /**
+     * It has background jobs or subagents to list under it. Under its copy in the Unread group, only subagents still
+     * going on count.
+     * @param {ServerActions} server @param {string} id @param {boolean} [inUnread]
+     */
+    const expandable = (server, id, inUnread) =>
+        server.jobsOf(id).length > 0 || (inUnread ? activeSubagents(server, id).length > 0 : !!server.data.subagents.has(id));
 
     /**
      * Shows or hides a session's background jobs and subagents, under its row in its group or, with `inUnread`, in the
@@ -872,7 +891,8 @@ function createSidebar(ctx, deps) {
     function expandButton(key, server, id, inUnread) {
         const open = server.data.subagents.isExpanded(id, inUnread);
         const jobs = server.jobsOf(id).length > 0;
-        const what = server.data.subagents.has(id) ? (jobs ? "background work and subagents" : "subagents") : "background work";
+        const subs = inUnread ? activeSubagents(server, id).length > 0 : !!server.data.subagents.has(id);
+        const what = subs ? (jobs ? "background work and subagents" : "subagents") : "background work";
         return ui.box(
             {
                 key: `${key}\nexpand`,
@@ -920,7 +940,7 @@ function createSidebar(ctx, deps) {
                 ),
                 [
                     ui.box(SLOT, [
-                        hot && expandable(server, id) ? expandButton(row.key, server, id, row.inUnread) : statusMark({ asking, working, background }),
+                        hot && expandable(server, id, row.inUnread) ? expandButton(row.key, server, id, row.inUnread) : statusMark({ asking, working, background }),
                     ]),
                     title,
                     ui.text(age(entry.updated, now, App.Locale()), META, recency(entry.updated, now)),

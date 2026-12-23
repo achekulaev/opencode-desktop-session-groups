@@ -865,12 +865,16 @@ test("the Unread group sits on top with what runs, is unread or waits, which sta
     const fix = unreadRows(rows).find((row) => texts(row)[0] === "Fix rounding in invoice totals");
     find(fix, (item) => item.type === "frame").props.onHover({ entered: true });
     const hot = unreadRows(host.section().rows).find((row) => texts(row)[0] === "Fix rounding in invoice totals");
-    // Nothing drops onto them, as onto no session's row, but they can be dragged to a group.
+    // Nothing drops onto them, as onto no session's row, and they hold no drag handle: they're only copies.
     assert.ok(!find(hot, (item) => item.type === "dropZone"));
-    assert.ok(find(hot, (item) => item.type === "dragItem"));
+    assert.ok(!find(hot, (item) => item.type === "dragItem"));
+    // Their copies in their groups do.
+    const own = host.section().rows.find((row) => !row.props.key.startsWith("r\n") && texts(row)[0] === "Fix rounding in invoice totals");
+    find(own, (item) => item.type === "frame").props.onHover({ entered: true });
+    assert.ok(find(host.section().rows.find((row) => row.props.key === own.props.key), (item) => item.type === "dragItem"));
 });
 
-test("a session in the Unread group shows its subagents on its own, apart from its copy in its group", async () => {
+test("a session in the Unread group lists only the subagents still going on, on its own, and its copy in its group lists them all", async () => {
     const host = load({ demo: "unread" });
     await flush();
     /** Each title the Unread group shows, and each title the rest of the list does. */
@@ -882,29 +886,91 @@ test("a session in the Unread group shows its subagents on its own, apart from i
             rest: rows.filter((row) => !inUnread.has(row)).map((row) => texts(row)[0]),
         };
     };
-    /** Hovers the Unread group's row titled `title` and presses its chevron. @param {string} title @param {string} label */
-    const expand = (title, label) => {
-        const row = () => unreadRows(host.section().rows).find((item) => texts(item)[0] === title);
+    /** Hovers the row titled `title`, in the Unread group or in its group, and gives its chevron. @param {string} title @param {boolean} inUnread */
+    const chevron = (title, inUnread) => {
+        const row = () => host.section().rows.find((item) => item.props.key.startsWith("r\n") === inUnread && texts(item)[0] === title);
         find(row(), (item) => item.type === "frame").props.onHover({ entered: true });
-        const chevron = find(row(), (item) => item.props && String(item.props.key).endsWith("\nexpand"));
-        assert.equal(chevron.props.label, label);
-        chevron.props.onPress();
+        return find(row(), (item) => item.props && String(item.props.key).endsWith("\nexpand"));
+    };
+    /** Presses the chevron of the row titled `title`. @param {string} title @param {string} label @param {boolean} [inUnread] */
+    const expand = (title, label, inUnread = true) => {
+        const button = chevron(title, inUnread);
+        assert.equal(button.props.label, label);
+        button.props.onPress();
     };
     expand("Fix rounding in invoice totals", "Show subagents");
     let { unread, rest } = split();
     const at = unread.indexOf("Fix rounding in invoice totals");
-    assert.deepEqual(unread.slice(at + 1, at + 3), ["Run the checkout tests", "Find where totals are rounded"]);
+    // Only its running subagent: the one that's done isn't listed there.
+    assert.deepEqual(unread.slice(at + 1, at + 3), ["Run the checkout tests", "Deploy the docs site"]);
     assert.ok(!rest.includes("Run the checkout tests"), "its copy in its group stays collapsed");
     // A subagent there expands on its own too.
     expand("Run the checkout tests", "Show subagents");
     ({ unread, rest } = split());
     assert.ok(unread.includes("Bisect the flaky tax test"));
     assert.ok(!rest.includes("Bisect the flaky tax test"));
-    // A session with background work shows it there first.
+    // A subagent whose own subagents are all done has no chevron there.
+    expand("Upgrade React Native to 0.76", "Show subagents");
+    assert.ok(split().unread.includes("Check native modules for 0.76"));
+    assert.ok(!chevron("Check native modules for 0.76", true));
+    // A session with background work shows it there first, then the subagents still going on.
     expand("Release quickparse 1.0", "Show background work and subagents");
     ({ unread } = split());
     const release = unread.indexOf("Release quickparse 1.0");
-    assert.deepEqual(unread.slice(release + 1, release + 3), ["release-banner.png", "pnpm test --watch"]);
+    assert.deepEqual(unread.slice(release + 1, release + 4), ["release-banner.png", "pnpm test --watch", "Check for breaking changes"]);
+    assert.ok(!unread.includes("Draft the changelog"));
+    // In its group, the same session lists every subagent.
+    expand("Fix rounding in invoice totals", "Show subagents", false);
+    ({ rest } = split());
+    const own = rest.indexOf("Fix rounding in invoice totals");
+    assert.deepEqual(rest.slice(own + 1, own + 3), ["Run the checkout tests", "Find where totals are rounded"]);
+});
+
+test("hovering a session's copy in the Unread group loads its subagents while something goes on in it, to tell which still run", async () => {
+    const now = Date.now();
+    /** @param {string} id @param {string} title */
+    const subagent = (id, title) => ({
+        id,
+        parentID: "ses_2",
+        title,
+        time: { created: now - 4000, busy: now - 4000, idle: now - 3500 },
+        location: { directory: "/Users/me" },
+    });
+    const server = liveServer({ sub_1: subagent("sub_1", "Read the docs"), sub_2: subagent("sub_2", "Run the tests") });
+    const services = Object.assign(server.services, {
+        Menu: {
+            OpenAsync: async (/** @type {any} */ spec) => spec.items.find((/** @type {any} */ item) => item.title === "Show Unread").id,
+        },
+    });
+    const host = load({ services });
+    await flush();
+    await find(host.section().root, (item) => item.type === "iconButton" && item.props.key === "sg-more").props.onPress();
+    await flush();
+    // The full list, not the probe's one.
+    const loads = () => server.requests.filter((request) => request.path.startsWith("/api/session?parentID=ses_2&") && !request.path.endsWith("limit=1")).length;
+    const copy = () => unreadRows(host.section().rows).find((row) => texts(row)[0] === "Explore the code");
+    /** @param {boolean} entered */
+    const hover = (entered) => find(copy(), (item) => item.type === "frame").props.onHover({ entered });
+    // Unread and done, nothing goes on in it: hovering loads nothing.
+    hover(true);
+    await flush();
+    assert.equal(loads(), 0);
+    hover(false);
+    for (const id of ["ses_2", "sub_2"])
+        server.events["session."].Fire({ type: "session.execution.started", data: { sessionID: id }, serverId: "local" });
+    hover(true);
+    await flush();
+    assert.equal(loads(), 1);
+    // Loaded once, it isn't loaded again on the next hover.
+    hover(false);
+    hover(true);
+    await flush();
+    assert.equal(loads(), 1);
+    find(copy(), (item) => item.props && item.props.label === "Show subagents").props.onPress();
+    await flush();
+    const unread = unreadRows(host.section().rows).map((row) => texts(row)[0]);
+    assert.ok(unread.includes("Run the tests"));
+    assert.ok(!unread.includes("Read the docs"), "the one that's done isn't listed");
 });
 
 test("the Unread group shows its count with no sweep, spinner or question mark in its place, and its menu on hover", async () => {

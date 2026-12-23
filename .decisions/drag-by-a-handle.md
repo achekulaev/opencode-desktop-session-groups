@@ -32,6 +32,8 @@ since 0.8.0, so the app changed. `npm test` couldn't tell, as the tests call `on
   drop zone (the user's screenshot, a line under the Devpods group with the pointer on the session below it). A drop
   there still goes into that group, as `dropInto` ignores `placement`. The zones' props have no way to turn the line
   off.
+- **Not in the Unread group** (2026-12-23, the user's choice): its rows are copies of sessions in their groups, so they
+  show no handle. See [The Unread group](unread-group.md).
 
 **If the app fixes it:** in a newer version, try a probe `dragItem > frame(onPress)`. If it drags and a click still
 runs `onPress`, the whole row can be the drag item again, as up to 0.10.0, and the handle can go.

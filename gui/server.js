@@ -229,6 +229,8 @@ function createServer(env, key) {
     const expandedInUnread = new Set();
     /** @type {Set<string>} */
     const probing = new Set();
+    /** Sessions whose subagents `load` is loading. @type {Set<string>} */
+    const firstLoads = new Set();
     /** @type {Map<string, Promise<SubagentEntry | undefined>>} */
     const lookups = new Map();
     /** @type {Map<string, number>} */
@@ -411,6 +413,20 @@ function createServer(env, key) {
         /** The session's subagents show, in its group or, with `inUnread`, in the Unread group. @param {string} id @param {boolean} [inUnread] */
         isExpanded: (id, inUnread) => (inUnread ? expandedInUnread : expanded).has(id),
         probe,
+        /**
+         * Loads the session's subagents once, so its copy in the Unread group can tell which of them still go on.
+         * Events keep them up to date after that.
+         * @param {string} id
+         */
+        async load(id) {
+            if (!connected() || loadedSubagents.has(id) || hasSubagents.get(id) === false || firstLoads.has(id)) return;
+            firstLoads.add(id);
+            try {
+                await loadSubagents(id);
+            } finally {
+                firstLoads.delete(id);
+            }
+        },
         /**
          * Shows or hides the session's subagents, in its group or, with `inUnread`, in the Unread group, loading them as
          * it expands.

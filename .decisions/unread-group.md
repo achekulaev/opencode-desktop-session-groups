@@ -22,14 +22,24 @@ With Show Unread on (the `showUnread` pref, off by default), each server's tree 
 - **Its menu** (2026-12-22, the user changed this): it had none at first. Now a right-click, or the ⋯ button that
   takes the count's place on hover, as on other groups, opens a menu with **Hide Unread**, the same item as in the ⋮
   menu (`unreadToggle`).
-- **Its sessions:** the usual session row, with its menu and drag handle, but **Jump to group** in the menu in place of
-  **Move to group…** (2026-12-23, see [The session menu](session-menu.md)). They can be dragged onto a group. Their row
-  keys start with `r\n`, apart from the same sessions' rows in their groups. At first they had no subagents and no
-  chevron. From 2026-12-23 (the user asked, and chose this over sharing the state with the group's copy) each one's
-  chevron shows its background work and subagents there, expanding on its own: `expandedInUnread` in
-  `gui/server.js`, the `inUnread` argument of `isExpanded` and `toggle`, and `pushSubagents(..., true)` in
-  `gui/sidebar.js`. Rows under them start with `r\n` too. Collapsed, a session there shows no subagents, not even the
-  one you're reading, which its group's copy shows, so the group stays short.
+- **Its sessions:** the usual session row, with its menu, but **Jump to group** in the menu in place of **Move to
+  group…** (2026-12-23, see [The session menu](session-menu.md)). Their row keys start with `r\n`, apart from the same
+  sessions' rows in their groups.
+- **No drag handle** (2026-12-23, the user's choice): they had one at first, to be dragged onto a group. The user
+  found it illogical in a group that only holds copies: a session is dragged from its own group or Ungrouped. See
+  `dragHandle` in `sessionRow`.
+- **Their subagents:** at first they had none and no chevron. From 2026-12-23 (the user asked, and chose this over
+  sharing the state with the group's copy) each one's chevron shows its background work and subagents there,
+  expanding on its own: `expandedInUnread` in `gui/server.js`, the `inUnread` argument of `isExpanded` and `toggle`,
+  and `pushSubagents(..., true)` in `gui/sidebar.js`. Rows under them start with `r\n` too. Collapsed, a session there
+  shows no subagents, not even the one you're reading, which its group's copy shows, so the group stays short.
+- **Only what's still going on** (2026-12-23, the user's choice): there, a session lists all its background jobs (the
+  server lists only running ones), but only the subagents that run, wait for an answer or have background work
+  running, themselves or through one below them (`activeSubagents` and `goingOn` in `gui/sidebar.js`). Subagents have
+  no unread state, so that adds nothing. The group's copy lists them all. The chevron shows only when there's
+  something to list (`expandable(..., inUnread)`), so hovering a copy whose session goes on loads its subagents once
+  (`subagents.load` in `gui/server.js`), where a group's row only probes whether there are any. Events keep a loaded
+  list up to date. A subagent that finishes leaves the list.
 - **The session you open stays:** a session you open while it's in the group stays there, at the place it had, once
   it's read, until you open another one (`kept` in `gui/sidebar.js`). Otherwise its row would leave from under the
   pointer. The demo marks a session read before `CurrentChanged` fires, so the handler looks the session up in

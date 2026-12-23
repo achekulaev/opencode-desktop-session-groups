@@ -119,7 +119,7 @@ const world = {
                     title: "Run the checkout tests",
                     ago: "1m",
                     running: true,
-                    subagents: [{ title: "Bisect the flaky tax test", ago: "2m" }],
+                    subagents: [{ title: "Bisect the flaky tax test", ago: "2m", running: true }],
                 },
             ],
         },
