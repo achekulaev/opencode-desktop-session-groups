@@ -29,12 +29,20 @@ const { withAncestors } = require("./groups");
  */
 
 /**
+ * A background job still running, listed under the session that started it, before its subagents.
+ * @typedef {object} DemoJob
+ * @property {"shell" | "codemode" | "image" | "video"} kind
+ * @property {string} title A shell command, or the file an image or video goes to.
+ * @property {Ago} ago When it started.
+ */
+
+/**
  * @typedef {object} DemoSubagent
  * @property {string} title
  * @property {Ago} ago
  * @property {boolean} [running]
  * @property {boolean} [asking] Waiting for your answer to a question, which marks every session above it too.
- * @property {boolean} [background] Background work, such as a shell command, still runs, which marks every session above it too.
+ * @property {DemoJob[]} [jobs] Background work still running, which marks every session above it too.
  * @property {DemoSubagent[]} [subagents] In the order they started. The sidebar lists them newest first, by `ago`.
  */
 
@@ -44,8 +52,8 @@ const { withAncestors } = require("./groups");
  * @property {string} [group] Its group's path. Without one, it's in Ungrouped.
  * @property {Ago} ago
  * @property {DemoState} [state]
- * @property {boolean} [background] Background work, such as a shell command, still runs after its last run. While it
- *     isn't running, a pulsing dot and a sweeping title.
+ * @property {DemoJob[]} [jobs] Background work, such as a shell command, still running. While the session isn't
+ *     running, a pulsing dot and a sweeping title.
  * @property {boolean} [archived]
  * @property {string} [directory] The folder it runs in, which search shows. Defaults to where new sessions in its group start.
  * @property {DemoSubagent[]} [subagents] In the order they started. The sidebar lists them newest first, by `ago`.
@@ -145,13 +153,28 @@ const world = {
         { title: "Holiday banner on the home page", group: "Acme Store/Holiday sale", ago: "6w", archived: true },
         { title: "Gift card checkout", group: "Acme Store/Holiday sale", ago: "7w", archived: true },
 
-        { title: "Triage new issues", group: "Open source", ago: "1h", state: "unread" },
-        { title: "Deploy the docs site", group: "Open source", ago: "5m", background: true },
+        {
+            title: "Triage new issues",
+            group: "Open source",
+            ago: "1h",
+            state: "unread",
+            jobs: [{ kind: "codemode", title: "Label this week's issues", ago: "1h" }],
+        },
+        {
+            title: "Deploy the docs site",
+            group: "Open source",
+            ago: "5m",
+            jobs: [{ kind: "shell", title: "gh run watch 8812 --repo quickparse/docs --exit-status", ago: "5m" }],
+        },
         {
             title: "Release quickparse 1.0",
             group: "Open source",
             ago: "2m",
             state: "running",
+            jobs: [
+                { kind: "shell", title: "pnpm test --watch", ago: "4m" },
+                { kind: "image", title: "docs/img/release-banner.png", ago: "1m" },
+            ],
             subagents: [
                 { title: "Draft the changelog", ago: "6m" },
                 { title: "Check for breaking changes", ago: "now", asking: true },
@@ -248,6 +271,16 @@ const scenes = [
         expanded: ["Release quickparse 1.0"],
     },
     {
+        id: "background",
+        title: "Background work",
+        description: "Sessions whose background work still runs after their agent is done, and that work listed under its session",
+        world,
+        current: "Review PR: parser test coverage",
+        collapsed: ["Acme Store", "Research"],
+        ungroupedCollapsed: true,
+        expanded: ["Deploy the docs site", "Triage new issues", "Release quickparse 1.0"],
+    },
+    {
         id: "search",
         title: "Search",
         description: "Matches across groups, archived sessions and subagents included",
@@ -305,12 +338,14 @@ function sceneProblems(scene) {
     const titles = new Set();
     /** @type {Set<string>} */
     const parents = new Set();
-    /** @param {string} title @param {DemoSubagent[] | undefined} subagents */
-    const visit = (title, subagents) => {
+    /** @param {DemoSession | DemoSubagent} session */
+    const visit = (session) => {
+        const { title, subagents, jobs } = session;
         if (titles.has(title)) problems.push(`two sessions are titled "${title}"`);
         titles.add(title);
-        if (subagents && subagents.length > 0) parents.add(title);
-        if (subagents) subagents.forEach((subagent) => visit(subagent.title, subagent.subagents));
+        if ((subagents && subagents.length > 0) || (jobs && jobs.length > 0)) parents.add(title);
+        for (const job of jobs || []) if (!/^(now|\d+[mhdw])$/.test(job.ago)) problems.push(`"${title}": a job's ago is not now or a number of m, h, d or w`);
+        if (subagents) subagents.forEach(visit);
     };
     const servers = [scene.world].concat(scene.world.servers || []);
     /** @type {Set<string>} */
@@ -322,7 +357,7 @@ function sceneProblems(scene) {
         names.add(server.name);
         for (const session of server.sessions) {
             if (!/^(now|\d+[mhdw])$/.test(session.ago)) problems.push(`"${session.title}": ago is not now or a number of m, h, d or w`);
-            visit(session.title, session.subagents);
+            visit(session);
             if (session.group) paths.push(session.group);
         }
         for (const group of server.groups) paths.push(group.path);
@@ -330,7 +365,7 @@ function sceneProblems(scene) {
     const groups = withAncestors(paths);
     if (!titles.has(scene.current)) problems.push(`current: no session is titled "${scene.current}"`);
     for (const title of scene.expanded || [])
-        if (!parents.has(title)) problems.push(`expanded: no session titled "${title}" has subagents`);
+        if (!parents.has(title)) problems.push(`expanded: no session titled "${title}" has subagents or background jobs`);
     for (const path of scene.collapsed || []) if (!groups.has(path)) problems.push(`collapsed: there is no group ${path}`);
     for (const name of scene.collapsedServers || [])
         if (!names.has(name)) problems.push(`collapsedServers: no server is named "${name}"`);

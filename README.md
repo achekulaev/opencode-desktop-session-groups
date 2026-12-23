@@ -36,8 +36,9 @@ projects, and keep finished work out of that list without losing it.
 - **An Unread group on top.** Turn on **Show Unread** in the section's ⋮ menu, and an Unread group sits above your
   groups with every session that's waiting for your answer, running, working in the background or unread, while there
   are any. They stay in their own groups too.
-- **Subagents on demand.** A session that started subagents gets a chevron on hover. Click it to list them under the
-  session, as running or idle. They stay hidden until you do, and the subagent you're reading always shows.
+- **Subagents on demand.** A session that started subagents, or whose background work still runs, gets a chevron on
+  hover. Click it to list its background work, such as shell commands, then its subagents, under the session. They stay
+  hidden until you do, and the subagent you're reading always shows.
 - **A folder for each group.** Give a group a default folder, and its new sessions start there.
 - **Context for each group.** Write what every session in a group should know, and the model gets it with every
   message in the group's sessions.
@@ -161,6 +162,10 @@ the section still lists that server's sessions in their groups, but it can't cre
   when they last did something, and
   one that started subagents of its own expands the same way. Click a subagent to open its conversation. They have no
   menu, can't be dragged, are never unread, and don't count in group counts.
+- **Background work:** while a session's shell commands, scripts, or images or videos being made run in the
+  background, its chevron lists them above its subagents, newest first, with how long each has run. Hover one for the
+  whole command. Click one to open its session. A shell command's `⋯` menu, or a right-click, has **Stop command**. A
+  row goes once its work ends, as the server keeps no list of finished work.
 - **The session you're reading** is highlighted, and the list scrolls to it when you switch sessions. When it's a
   subagent of a collapsed session, it shows under that session on its own, with the subagents above it if it's nested
   deeper, until you switch to another session. If its group is collapsed, nothing shows.
@@ -169,8 +174,9 @@ the section still lists that server's sessions in their groups, but it can't cre
 
 | Row | Shows |
 | --- | --- |
-| Session | A question mark while it or one of its subagents waits for your answer to a question, else a spinner while one of them runs, else a dot when it's unread (red when its last run failed). On hover, a chevron in its place if it started subagents. Its title, dark and bold while unread or waiting for your answer, and dark while open and for 15 minutes after it last did something. When it last did something: `now`, `5m`, `3h`, `2d`, then a date. |
-| Subagent | One step in from the session that started it. A question mark while it or one of its own subagents waits for your answer, else a spinner while one of them runs, else a faint dot, and a chevron on hover if it started subagents. Its title and when it last did something. |
+| Session | A question mark while it or one of its subagents waits for your answer to a question, else a spinner while one of them runs, else a dot when it's unread (red when its last run failed). The dot pulses while its background work still runs after its agent is done. On hover, a chevron in its place if it started subagents or has background work. Its title, dark and bold while unread or waiting for your answer, and dark while open and for 15 minutes after it last did something. When it last did something: `now`, `5m`, `3h`, `2d`, then a date. |
+| Subagent | One step in from the session that started it. A question mark while it or one of its own subagents waits for your answer, else a spinner while one of them runs, else a faint dot, which pulses while its background work still runs, and a chevron on hover if it started subagents or has background work. Its title and when it last did something. |
+| Background work | One step in from the session that started it, above its subagents. An icon for its kind: a shell command, a script, an image or a video. Its command or file name, sweeping, and how long it has run. On hover, a shell command's `⋯` menu button takes the time's place. |
 | Group | An open or closed folder, which turns into a chevron on hover. Its name, and how many sessions it and its subgroups hold. On hover, its `⋯` menu button takes the count's place, as a session's takes the place of its time. |
 | Unread | Its icon, which turns into a chevron on hover, and how many sessions it holds. No spinner or question mark takes the count's place. On hover, its `⋯` menu button does, with **Hide Unread**. |
 

@@ -211,6 +211,7 @@ function liveServer(extra = {}) {
         RequestAsync: async (/** @type {string} */ method, /** @type {string} */ path, /** @type {any} */ body) => {
             requests.push({ method, path, body });
             if (path === "/api/experimental/job?status=running") return ok({ data: jobs });
+            if (method === "POST" && /^\/api\/experimental\/job\/[^/]+\/cancel$/.test(path)) return { ok: true, status: 204, text: "" };
             const parent = /^\/api\/session\?parentID=([^&]+)/.exec(path);
             if (parent) {
                 const id = decodeURIComponent(parent[1]);
@@ -482,6 +483,99 @@ test("a session whose agent is done but whose background work still runs pulses 
     assert.equal(still.children[0].props.opacity, 1);
 });
 
+test("a session's background work lists under it, before its subagents, and a shell command's menu stops it", async () => {
+    const now = Date.now();
+    const server = liveServer({
+        sub_1: {
+            id: "sub_1",
+            parentID: "ses_2",
+            title: "Read the docs",
+            time: { created: now - 4900, busy: now - 4900, idle: now - 4800 },
+            location: { directory: "/Users/me" },
+        },
+    });
+    const command = "npm test --watch\n  --verbose";
+    server.jobs.push(
+        { id: "sh_1", sessionID: "ses_2", kind: "shell", status: "running", title: command, command, shellID: "sh_1", time: { started: now - 120000 } },
+        { id: "img_1", sessionID: "ses_2", kind: "image", status: "running", path: "/Users/me/banner.png", model: "m", time: { started: now - 60000 } },
+        { id: "sh_2", sessionID: "ses_1", kind: "shell", status: "running", title: "sleep 60", command: "sleep 60", shellID: "sh_2", time: { started: now } },
+    );
+    /** @type {any[]} */
+    const opened = [];
+    /** @type {any} */
+    let menu;
+    const host = load({
+        services: Object.assign(server.services, {
+            Tabs: {
+                List: () => [],
+                Open: (/** @type {any} */ spec) => opened.push(spec) && "tab",
+                Close() {},
+            },
+            Menu: {
+                OpenAsync: async (/** @type {any} */ spec) => {
+                    menu = spec;
+                    return spec.items[0].id;
+                },
+            },
+        }),
+    });
+    await flush();
+    const rows = () => host.section().rows;
+    /** @param {string} title */
+    const at = (title) => lines(rows()).findIndex((line) => line.startsWith(title));
+    /** @param {number} index */
+    const hover = (index) => find(rows()[index], (item) => item.type === "frame").props.onHover({ entered: true });
+    /** @param {number} index */
+    const chevron = (index) => find(rows()[index], (item) => item.props && String(item.props.key).endsWith("\nexpand"));
+
+    // A session with only background work offers to show it.
+    hover(at("Fix the login bug"));
+    await flush();
+    assert.equal(chevron(at("Fix the login bug")).props.label, "Show background work");
+    // One with subagents too lists its background work first, newest first, then its subagents.
+    const start = at("Explore the code");
+    hover(start);
+    await flush();
+    assert.equal(chevron(start).props.label, "Show background work and subagents");
+    chevron(start).props.onPress();
+    await flush();
+    let shown = rows().slice(start + 1, start + 4);
+    assert.deepEqual(
+        shown.map((row) => texts(row)[0]),
+        ["banner.png", "npm test --watch", "Read the docs"],
+    );
+    // Each shows its kind's icon, and its title sweeps as it runs; the hint holds the whole command.
+    assert.equal(find(shown[0], (item) => item.type === "icon").content, "photo");
+    assert.equal(find(shown[1], (item) => item.type === "icon").content, "terminal");
+    assert.ok(find(shown[1], (item) => item.props && typeof item.props.loop === "string" && item.props.loop.startsWith("slide:")));
+    const frame = find(shown[1], (item) => item.type === "frame");
+    assert.equal(frame.props.help, `Background command\n${command}`);
+    // Pressing it opens its session.
+    frame.props.onPress();
+    assert.equal(opened[opened.length - 1].sessionId, "ses_2");
+    // An image has no menu. A shell command's menu stops it, and its event takes it off the list.
+    hover(start + 1);
+    assert.ok(!find(rows()[start + 1], (item) => item.type === "iconButton"));
+    hover(start + 2);
+    await find(rows()[start + 2], (item) => item.type === "iconButton").props.onPress();
+    await flush();
+    assert.deepEqual(
+        menu.items.map((/** @type {any} */ item) => item.title),
+        ["Stop command"],
+    );
+    assert.ok(server.requests.some((request) => request.method === "POST" && request.path === "/api/experimental/job/sh_1/cancel"));
+    server.events["experimental.job."].Fire({
+        type: "experimental.job.updated",
+        data: { info: { id: "sh_1", sessionID: "ses_2", kind: "shell", status: "cancelled" } },
+        serverId: "local",
+    });
+    shown = rows().slice(start + 1, start + 3);
+    assert.deepEqual(
+        shown.map((row) => texts(row)[0]),
+        ["banner.png", "Read the docs"],
+    );
+});
+
 /** How tall the rows are, as the list lays them out: each holds the space above it. @param {any[]} rows */
 const rowsHeight = (rows) => rows.reduce((sum, row) => sum + row.props.h, 0);
 
@@ -749,7 +843,7 @@ test("the Unread group sits on top with what runs, is unread or waits, which sta
     const unread = unreadRows(rows).map((row) => texts(row)[0]);
     assert.equal(rows[0], unreadRows(rows)[0], "it's the first row");
     // Waiting for your answer first, then running, then with background work running, then unread, each newest first.
-    // Release quickparse 1.0 waits for its subagent's answer.
+    // Release quickparse 1.0 waits for its subagent's answer. Triage new issues is unread, with a script still running.
     assert.deepEqual(unread, [
         "Unread",
         "Release quickparse 1.0",
@@ -757,9 +851,9 @@ test("the Unread group sits on top with what runs, is unread or waits, which sta
         "Upgrade React Native to 0.76",
         "Fix rounding in invoice totals",
         "Deploy the docs site",
+        "Triage new issues",
         "Add Apple Pay to checkout",
         "Move CI to GitHub Actions",
-        "Triage new issues",
     ]);
     assert.equal(texts(rows[0])[1], "8");
     // They show in their own groups too, and read sessions don't show in Unread.

@@ -22,6 +22,18 @@ runs in its background: the pulse is only for sessions that would otherwise look
   `loadJobs` and `background` in `gui/server.js`. As with `working`, a session also counts when a subagent under it has
   a job.
 - **Long-lived work:** a dev server started in the background keeps its session pulsing until it stops.
+- **Listed under its session** (2026-12-23, the user's choices): while the session is expanded, its jobs show above its
+  subagents, newest first (`pushSubagents` and `jobRow` in `gui/sidebar.js`). Background subagents don't, as they
+  already list as subagents. A row's icon is the app's `terminal`, `code-slash`, `photo` or `outline-video`; its text,
+  the command's first line or the file's name, sweeps; its time is how long it has run. Pressing it opens its session:
+  the plugin has no way to open the app's popup of a command's output. Only a shell command's row has a menu, with
+  **Stop command** (`circle-xmark`), which posts `/api/experimental/job/<id>/cancel`; the job's event then takes the row
+  off. The server lists only jobs still running, so a finished job's row goes.
+- **Icon names:** the app's icon names aren't listed anywhere readable. `strings -a` (plain `strings` skips the
+  section they're in) on the app's binary shows them packed together, each followed by its SVG paths, such as
+  `code-slash<path` and `outline-video<path`. On 2026-12-23 the user checked a shell command's row, with `terminal`, in
+  the app. `circle-xmark`, `code-slash`, `photo` and `outline-video` come from that list and weren't seen drawn: an
+  icon the app can't find draws its default icon, so check them when those rows first show.
 - **From the shell:** `curl` gets 401 from the app's server. The app's own CLI signs in for you:
   `"~/Library/Application Support/rune-opencode.stable/cli/<version>/opencode-cli" api GET "/api/experimental/job?status=running"`.
 

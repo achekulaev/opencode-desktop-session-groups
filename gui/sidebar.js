@@ -464,10 +464,16 @@ function createSidebar(ctx, deps) {
             background: tree.roots.some(anyBackground) || tree.ungrouped.some((entry) => server.background(entry.id)),
         });
 
-        /** @param {Row[]} rows @param {string} parent @param {number} depth */
+        /**
+         * What lists under a session: while it's expanded, its background jobs, then its subagents, each newest first.
+         * Collapsed, only the subagents on the way to the current one or to a search match.
+         * @param {Row[]} rows @param {string} parent @param {number} depth
+         */
         function pushSubagents(rows, parent, depth) {
+            const open = subagents.isExpanded(parent);
+            if (open) for (const job of server.jobsOf(parent)) rows.push({ key: `j\n${sessionKey(server.key, job.id)}`, height: ROW, kind: "job", server, job, depth });
             const all = subagents.childrenOf(parent);
-            const shown = subagents.isExpanded(parent) ? all : all.filter((entry) => pinned.has(entry.id));
+            const shown = open ? all : all.filter((entry) => pinned.has(entry.id));
             for (const entry of shown) {
                 rows.push({ key: sessionKey(server.key, entry.id), height: ROW, kind: "subagent", server, entry, depth, here });
                 pushSubagents(rows, entry.id, depth + 1);
@@ -808,7 +814,7 @@ function createSidebar(ctx, deps) {
             ),
             compact([
                 ui.box(SLOT, { opacity: dim }, [
-                    hot && subagents.has(id) && !row.inUnread
+                    hot && expandable(server, id) && !row.inUnread
                         ? expandButton(row.key, server, id)
                         : statusMark({ asking, working, background, unread, failed: entry.failed }),
                 ]),
@@ -849,9 +855,14 @@ function createSidebar(ctx, deps) {
         );
     }
 
-    /** Shows or hides a session's subagents. @param {string} key @param {ServerActions} server @param {string} id */
+    /** It has background jobs or subagents to list under it. @param {ServerActions} server @param {string} id */
+    const expandable = (server, id) => server.jobsOf(id).length > 0 || !!server.data.subagents.has(id);
+
+    /** Shows or hides a session's background jobs and subagents. @param {string} key @param {ServerActions} server @param {string} id */
     function expandButton(key, server, id) {
         const open = server.data.subagents.isExpanded(id);
+        const jobs = server.jobsOf(id).length > 0;
+        const what = server.data.subagents.has(id) ? (jobs ? "background work and subagents" : "subagents") : "background work";
         return ui.box(
             {
                 key: `${key}\nexpand`,
@@ -861,7 +872,7 @@ function createSidebar(ctx, deps) {
                 radius: 4,
                 hover: "surface-hover",
                 role: "button",
-                label: open ? "Hide subagents" : "Show subagents",
+                label: `${open ? "Hide" : "Show"} ${what}`,
                 onPress: () => server.data.subagents.toggle(id),
             },
             [chevron(open)],
@@ -899,11 +910,55 @@ function createSidebar(ctx, deps) {
                 ),
                 [
                     ui.box(SLOT, [
-                        hot && server.data.subagents.has(id) ? expandButton(row.key, server, id) : statusMark({ asking, working, background }),
+                        hot && expandable(server, id) ? expandButton(row.key, server, id) : statusMark({ asking, working, background }),
                     ]),
                     title,
                     ui.text(age(entry.updated, now, App.Locale()), META, recency(entry.updated, now)),
                 ],
+            ),
+        );
+    }
+
+    /** What each kind of background job's row shows: its icon, and what it does, for the row's hint. */
+    const JOB_KINDS = /** @type {Record<string, { icon: IconName, name: string }>} */ ({
+        shell: { icon: "terminal", name: "Background command" },
+        codemode: { icon: "code-slash", name: "Background script" },
+        image: { icon: "photo", name: "Making an image" },
+        video: { icon: "outline-video", name: "Making a video" },
+    });
+
+    /**
+     * A background job under the session that started it: what it runs, sweeping as it runs, and how long it has run.
+     * Pressing it opens its session; a shell command's menu stops it.
+     * @param {Row} row @param {boolean} hot
+     */
+    function jobRow(row, hot) {
+        /** @type {ServerActions} */
+        const server = row.server;
+        /** @type {{ id: string, sessionID: string, kind: string, title: string, started: number }} */
+        const job = row.job;
+        const kind = JOB_KINDS[job.kind] || JOB_KINDS.codemode;
+        const text = job.title.trim().split("\n")[0].trim() || kind.name;
+        const full = job.title.trim().split("\n").slice(0, 12).join("\n");
+        const label = "Command actions";
+        /** @type {MenuLine[]} */
+        const lines = job.kind === "shell" ? [{ title: "Stop command", icon: "circle-xmark", run: () => void server.stopJob(job.id) }] : [];
+        const menu = lines.length > 0 ? () => void openMenu(row.key, label, lines, menuAt(row.key)) : undefined;
+        return indent(
+            row,
+            frame(
+                row,
+                Object.assign(
+                    { label: text, help: full ? `${kind.name}\n${full.slice(0, 600)}` : kind.name, onPress: () => server.open(job.sessionID) },
+                    menu ? { onContextMenu: (/** @type {UiEvent} */ event) => void openMenu(row.key, label, lines, pointAt(event)) } : {},
+                ),
+                compact([
+                    ui.box(SLOT, [ui.icon(kind.icon, { size: 14, color: "icon-weak", label: kind.name })]),
+                    shimmer(text, TITLE, "text-chrome", still),
+                    hot && menu
+                        ? menuButton(row.key, label, menu)
+                        : ui.text(age(job.started, now, App.Locale()), META, recency(job.started, now)),
+                ]),
             ),
         );
     }
@@ -1170,6 +1225,8 @@ function createSidebar(ctx, deps) {
                 return sessionRow(row, hot);
             case "subagent":
                 return subagentRow(row, hot);
+            case "job":
+                return jobRow(row, hot);
             case "group":
                 return groupRow(row, hot);
             case "ungrouped":

@@ -539,6 +539,16 @@ function createServerActions(shared, server, prefs) {
         asking: (id) => server.asking(id),
         /** Background work, such as a shell command, runs in the session or a subagent under it. @param {string} id */
         background: (id) => server.background(id),
+        /** The session's own background jobs that list under it, newest first. @param {string} id */
+        jobsOf: (id) => server.jobsOf(id),
+        /** Stops a background job, such as a shell command. @param {string} id */
+        async stopJob(id) {
+            try {
+                await writer.stopJob(id);
+            } catch (error) {
+                fail("Could not stop the command", error);
+            }
+        },
         /** At least one session is working, other than waiting for an answer. */
         anyWorking: () => index.entries().some((entry) => server.working(entry.id) && !server.asking(entry.id)),
         /** @param {string} id */

@@ -60,8 +60,24 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
     const running = new Set();
     /** @type {Set<string>} */
     const waiting = new Set();
-    /** Sessions with background work running, such as a shell command. @type {Set<string>} */
-    const behind = new Set();
+    /**
+     * Background jobs still running, each with the sessions from its root down to the one that started it.
+     * @type {Map<string, { job: { id: string, sessionID: string, kind: string, title: string, started: number }, line: string[] }>}
+     */
+    const jobs = new Map();
+    /**
+     * @param {string[]} line The sessions from the root down to the one that started them.
+     * @param {import("./scenes").DemoJob[] | undefined} list
+     */
+    const addJobs = (line, list) => {
+        const sessionID = line[line.length - 1];
+        (list || []).forEach((job, at) => {
+            const id = `${sessionID}_job_${at}`;
+            jobs.set(id, { job: { id, sessionID, kind: job.kind, title: job.title, started: now - agoMs(job.ago) }, line });
+        });
+    };
+    /** The session, or a subagent under it, has background jobs. @param {string} id */
+    const behind = (id) => Array.from(jobs.values()).some((item) => item.line.includes(id));
     /** @type {Set<string>} */
     const expanded = new Set();
     /** @param {string} title */
@@ -82,7 +98,7 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
             const above = line.concat([id]);
             if (subagent.running || subagent.asking) above.forEach((item) => running.add(item));
             if (subagent.asking) above.forEach((item) => waiting.add(item));
-            if (subagent.background) above.forEach((item) => behind.add(item));
+            addJobs(above, subagent.jobs);
             addSubagents(above, subagent.subagents || [], directory);
         }
     };
@@ -112,7 +128,7 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
         });
         if (busy) running.add(id);
         if (state === "asking") waiting.add(id);
-        if (session.background) behind.add(id);
+        addJobs([id], session.jobs);
         addSubagents([id], session.subagents || [], directory);
     }
     for (const title of scene.expanded || []) {
@@ -254,6 +270,10 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
         setArchived: done,
         view: done,
         remove: done,
+        /** @param {string} id */
+        async stopJob(id) {
+            if (jobs.delete(id)) notify();
+        },
         /** @param {{ directory: string, group?: string }} input */
         async create(input) {
             const id = `demo_new_${++count.value}`;
@@ -279,7 +299,12 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
         /** @param {string} id */
         asking: (id) => connected && waiting.has(id),
         /** @param {string} id */
-        background: (id) => connected && behind.has(id),
+        background: (id) => connected && behind(id),
+        /** @param {string} id */
+        jobsOf: (id) =>
+            Array.from(jobs.values(), (item) => item.job)
+                .filter((job) => job.sessionID === id)
+                .sort((a, b) => b.started - a.started),
         running: () => running,
         onEvent() {},
         // Only a `new` session or one made in the demo is empty, and nothing happens in either.

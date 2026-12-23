@@ -558,7 +558,16 @@ function createServer(env, key) {
     const running = new Set();
     /** Question forms waiting for an answer, by session. @type {Map<string, Set<string>>} */
     const forms = new Map();
-    /** Background jobs running now, such as shell commands, by the session that started them. @type {Map<string, Set<string>>} */
+    /**
+     * A background job running now: a shell command, a Code Mode script, an image or video being made, or a subagent.
+     * @typedef {object} JobEntry
+     * @property {string} id
+     * @property {string} sessionID The session that started it: a root session or a subagent.
+     * @property {string} kind `shell`, `codemode`, `image`, `video` or `subagent`.
+     * @property {string} title What it runs or makes: a shell command, or the file it writes.
+     * @property {number} started
+     */
+    /** Background jobs running now, by id. @type {Map<string, JobEntry>} */
     const jobs = new Map();
     let statusVersion = 0;
     /** @type {{ key: string, working: Set<string>, asking: Set<string>, background: Set<string> }} */
@@ -591,7 +600,12 @@ function createServer(env, key) {
     function closure() {
         const digest = `${statusVersion}:${subVersion}`;
         if (closures.key === digest) return closures;
-        closures = { key: digest, working: withParents(running), asking: withParents(forms.keys()), background: withParents(jobs.keys()) };
+        closures = {
+            key: digest,
+            working: withParents(running),
+            asking: withParents(forms.keys()),
+            background: withParents(Array.from(jobs.values(), (job) => job.sessionID)),
+        };
         return closures;
     }
 
@@ -606,6 +620,15 @@ function createServer(env, key) {
      * even while its agent is done. @param {string} id
      */
     const background = (id) => closure().background.has(id);
+
+    /**
+     * The session's own background jobs that list under it, newest first. Background subagents list as subagents.
+     * @param {string} id
+     */
+    const jobsOf = (id) =>
+        Array.from(jobs.values())
+            .filter((job) => job.sessionID === id && job.kind !== "subagent")
+            .sort((a, b) => b.started - a.started);
 
     /** Reads which sessions run, wait for answers and have background jobs now, as on each new connection. */
     async function loadStatus() {
@@ -645,16 +668,20 @@ function createServer(env, key) {
      */
     function applyJob(job) {
         if (!job || typeof job.id !== "string" || typeof job.sessionID !== "string") return false;
-        const set = jobs.get(job.sessionID);
-        if (job.status !== "running") {
-            if (!set || !set.delete(job.id)) return false;
-            if (set.size === 0) jobs.delete(job.sessionID);
-            return true;
-        }
-        if (set && set.has(job.id)) return false;
-        jobs.set(job.sessionID, (set || new Set()).add(job.id));
+        if (job.status !== "running") return jobs.delete(job.id);
+        const known = jobs.get(job.id);
+        const what = job.kind === "shell" ? job.command || job.title : job.title || (typeof job.path === "string" ? groups.basename(job.path) : "");
+        /** @type {JobEntry} */
+        const entry = {
+            id: job.id,
+            sessionID: job.sessionID,
+            kind: String(job.kind),
+            title: typeof what === "string" ? what : "",
+            started: (job.time && job.time.started) || (known && known.started) || Date.now(),
+        };
+        jobs.set(job.id, entry);
         if (!byId.has(job.sessionID)) task.spawn(trace, job.sessionID);
-        return true;
+        return !known || known.sessionID !== entry.sessionID || known.title !== entry.title || known.started !== entry.started;
     }
 
     /** Reads the background jobs running now. Their API is experimental: on a server without it, none show. */
@@ -742,7 +769,7 @@ function createServer(env, key) {
                 if (byId.delete(id)) notify();
                 running.delete(id);
                 forms.delete(id);
-                jobs.delete(id);
+                for (const job of Array.from(jobs.values())) if (job.sessionID === id) jobs.delete(job.id);
                 return forgetSub(id);
             // These add to a session without starting a run.
             case "session.shell.started":
@@ -819,6 +846,10 @@ function createServer(env, key) {
         async remove(id) {
             await request("DELETE", `/api/session/${enc(id)}`);
         },
+        /** Stops a background job, such as a shell command; its event then takes it off the list. @param {string} id */
+        async stopJob(id) {
+            await request("POST", `/api/experimental/job/${enc(id)}/cancel`);
+        },
         /**
          * Creates an empty session; resolves its id.
          * @param {{ directory: string, group?: string, model?: { providerID: string, id: string, variant?: string } }} input
@@ -885,6 +916,7 @@ function createServer(env, key) {
         working,
         asking,
         background,
+        jobsOf,
         /** Sessions running on the server, as its events say. */
         running: () => running,
         onEvent,
