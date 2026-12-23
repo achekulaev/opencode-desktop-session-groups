@@ -35,7 +35,8 @@ projects, and keep finished work out of that list without losing it.
   waiting for your answer.
 - **An Unread group on top.** Turn on **Show Unread** in the section's ⋮ menu, and an Unread group sits above your
   groups with every session that's waiting for your answer, running, working in the background or unread, while there
-  are any. They stay in their own groups too, and **Jump to group** in a session's menu there takes you to it.
+  are any. A session you've read stays there 5 minutes after you leave it, with a wheel counting down. They stay in
+  their own groups too, and **Jump to group** in a session's menu there takes you to it.
 - **Subagents on demand.** A session that started subagents, or whose background work still runs, gets a chevron on
   hover. Click it to list its background work, such as shell commands, then its subagents, under the session. They stay
   hidden until you do, and the subagent you're reading always shows.
@@ -170,7 +171,11 @@ the section still lists that server's sessions in their groups, but it can't cre
 - **The Unread group:** **Show Unread** in the ⋮ menu at the top of the section puts an Unread group above each
   server's groups, and **Hide Unread**, there or in the Unread group's own `⋯` menu, takes it away. It lists sessions waiting for your answer first, then running
   ones, then ones with background work still running, then unread ones, each newest first, and hides while there are none. A session you open from it stays there,
-  where it was, until you open another one, so its row doesn't move from under the pointer. Its sessions' chevrons show
+  where it was, while you read it, so its row doesn't move from under the pointer. Once you open another session, it
+  stays 5 more minutes, its title in italics and a wheel right of its time draining as the time runs out. Hover the
+  wheel to see how long is left, and click it to take the session out at once. Opening the session again starts its 5
+  minutes over once you leave it again. A session that starts running again stays for that instead, with no wheel. The
+  5 minutes aren't kept when the app or the plugin reloads. Its sessions' chevrons show
   their background work there, and only the subagents still running, waiting for your answer or with background work
   running, apart from their copies in their groups, which list every subagent. The chevron shows only when there's
   something to list, so it can take a moment to appear. In place of **Move to group…**, their `⋯` menu has **Jump to
@@ -198,7 +203,7 @@ the section still lists that server's sessions in their groups, but it can't cre
 
 | Row | Shows |
 | --- | --- |
-| Session | A question mark while it or one of its subagents waits for your answer to a question, else a spinner while one of them runs, else a dot when it's unread (red when its last run failed). The dot pulses while its background work still runs after its agent is done. On hover, a chevron in its place if it started subagents or has background work. Its title, dark and bold while unread or waiting for your answer, and dark while open and for 15 minutes after it last did something. When it last did something: `now`, `5m`, `3h`, `2d`, then a date. |
+| Session | A question mark while it or one of its subagents waits for your answer to a question, else a spinner while one of them runs, else a dot when it's unread (red when its last run failed). The dot pulses while its background work still runs after its agent is done. On hover, a chevron in its place if it started subagents or has background work. Its title, dark and bold while unread or waiting for your answer, and dark while open and for 15 minutes after it last did something. When it last did something: `now`, `5m`, `3h`, `2d`, then a date. In the Unread group, for 5 minutes after you leave a session you read, its title is in italics and a wheel right of the time drains as its time there runs out. |
 | Subagent | One step in from the session that started it. A question mark while it or one of its own subagents waits for your answer, else a spinner while one of them runs, else a faint dot, which pulses while its background work still runs, and a chevron on hover if it started subagents or has background work. Its title and when it last did something. |
 | Background work | One step in from the session that started it, above its subagents. An icon for its kind: a shell command, a script, an image or a video. Its command or file name, sweeping, and how long it has run. On hover, a shell command's `⋯` menu button takes the time's place. |
 | Group | An open or closed folder, which turns into a chevron on hover. Its name, and how many sessions it and its subgroups hold. On hover, its `⋯` menu button takes the count's place, as a session's takes the place of its time. |

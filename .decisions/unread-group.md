@@ -43,6 +43,25 @@ With Show Unread on (the `showUnread` pref, off by default), each server's tree 
   (`subagents.load` in `gui/server.js`), where a group's row only probes whether there are any. Events keep a loaded
   list up to date. A subagent that finishes leaves the list.
 - **The session you open stays:** a session you open while it's in the group stays there, at the place it had, once
-  it's read, until you open another one (`kept` in `gui/sidebar.js`). Otherwise its row would leave from under the
-  pointer. The demo marks a session read before `CurrentChanged` fires, so the handler looks the session up in
-  `lastUnread`, the group as it was last built, not in its state now.
+  it's read, while you read it (`kept` in `gui/sidebar.js`). Otherwise its row would leave from under the pointer. The
+  demo marks a session read before `CurrentChanged` fires, so the handler looks the session up in `lastUnread`, the
+  group as it was last built, not in its state now.
+- **Then 5 more minutes** (2026-12-23, the user's choices): once you open another session, the one you read stays
+  `GRACE`, 5 minutes, at its place, while nothing goes on in it (`leaving` in `gui/sidebar.js`). Opening it again
+  starts that over when you leave it again. A session running or with background work stays for that, with no wheel.
+  **Mark as read** from the menu still takes a session out at once, as the user chose: only leaving one starts the 5
+  minutes. They're kept in memory only: a reload of the plugin forgets them, which the user accepted.
+  - **The wheel:** right of the time, at the row's end, so it doesn't move as the `⋯` button takes the time's place on
+    hover: the user found it jumpy left of the time, whose width varies. It's `ui.progressCircle` from 100 down to 0,
+    redrawn each second by the `countdown` signal and the row's `rowVersions` entry, not by building the list again.
+    No wheel while you read the session. Its tooltip, `Leaving Unread in 4m 05s.` then `Click to dismiss it now.`,
+    updates while it shows. Pressing it takes the session out. Its 20-point round box takes `surface-press` on hover,
+    as the user asked for a hint that it can be pressed.
+  - **The spinner's look, measured** from screenshots of a probe row: `ui.loader({ size: 14 })` draws its arc in
+    exactly `icon-weak`, and its track a shade lighter than `border-base`, the nearest token. A ring with `size` 14
+    draws about `size` plus its stroke across, so `size: 12, strokeWidth: 2` covers what the 14-point spinner does,
+    13.5 points with a stroke of almost 2 (`WHEEL`).
+  - **Italics** (the user's experiment): a leaving session's title there is italic. `ui.text` has no italic, so it's
+    `ui.rich` with one italic segment.
+  - **Demo:** the `leaving` scene's sessions were left 1 and 3 minutes ago (`leaving` in `gui/scenes.js`), through
+    `Applied` and `setLeaving`.

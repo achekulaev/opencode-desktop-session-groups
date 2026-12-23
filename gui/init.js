@@ -101,7 +101,10 @@ module.exports = plugin.defineWindow((ctx) => {
 
     const demo = world.demo;
     if (demo) {
-        demo.Applied.Connect((query) => sidebar.setSearch(query));
+        demo.Applied.Connect((query, leaving) => {
+            sidebar.setSearch(query);
+            sidebar.setLeaving(leaving);
+        });
         ctx.AddCommand({
             id: "demo-scene",
             title: "Show demo scene…",

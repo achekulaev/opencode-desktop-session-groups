@@ -15,7 +15,7 @@ const node = (type) =>
         let children = [];
         /** @type {any} */
         let content;
-        if (type === "text" || type === "shimmer" || type === "icon") content = args.shift();
+        if (type === "text" || type === "shimmer" || type === "icon" || type === "rich") content = args.shift();
         for (const arg of args) {
             if (Array.isArray(arg)) children = arg;
             else if (arg && typeof arg === "object") props = Object.assign({}, props, arg);
@@ -249,6 +249,7 @@ function find(root, test) {
 function texts(root) {
     if (!root || typeof root !== "object") return [];
     if (root.props && root.props.role === "img") return [];
+    if (root.type === "rich") return [root.content.map((/** @type {any} */ item) => (item && typeof item === "object" ? item.text : item || "")).join("")];
     const own = root.type === "text" || root.type === "shimmer" ? [String(root.content)] : [];
     return own.concat(...(root.children || []).map(texts));
 }

@@ -1164,21 +1164,122 @@ test("the Unread group hides while it holds nothing, while searching and in the 
     assert.equal(unreadRows(host.section().rows).length, 0, "not in the Archive view");
 });
 
-test("a session read from the Unread group stays there, in its place, until another session is opened", async () => {
+test("a session read from the Unread group stays there, in its place, for 5 minutes after you leave it, its wheel draining", async (t) => {
+    const start = Date.now();
+    let clock = start;
+    t.mock.method(Date, "now", () => clock);
     const host = load({ demo: "unread" });
     await flush();
+    const title = "Add Apple Pay to checkout";
     const order = () => unreadRows(host.section().rows).map((row) => texts(row)[0]);
+    const copy = () => unreadRows(host.section().rows).find((row) => texts(row)[0] === title);
+    const wheel = () => find(copy(), (item) => item.type === "progressCircle");
+    const button = () => find(copy(), (item) => typeof item.props.key === "string" && item.props.key.endsWith("\nleave"));
     const before = order();
-    const apple = unreadRows(host.section().rows).find((row) => texts(row)[0] === "Add Apple Pay to checkout");
-    find(apple, (item) => item.type === "frame").props.onPress();
+    find(copy(), (item) => item.type === "frame").props.onPress();
     await flush();
     assert.deepEqual(order(), before, "it keeps its place");
-    const title = find({ children: unreadRows(host.section().rows) }, (item) => item.type === "text" && item.content === "Add Apple Pay to checkout");
-    assert.equal(title.props.weight, "regular", "it's read");
+    const read = find({ children: unreadRows(host.section().rows) }, (item) => item.type === "text" && item.content === title);
+    assert.equal(read.props.weight, "regular", "it's read");
+    assert.ok(!wheel(), "no wheel while you read it");
+    /** Its title is in italics. */
+    const italic = () => {
+        const node = find(copy(), (item) => item.type === "rich");
+        return !!node && node.content.length === 1 && node.content[0].text === title && node.content[0].italic === true;
+    };
+    assert.ok(!italic());
     pressRow(host, "Retry failed payment webhooks");
     await flush();
-    assert.deepEqual(order(), before.filter((name) => name !== "Add Apple Pay to checkout"));
+    assert.deepEqual(order(), before, "it stays once you leave it");
+    assert.ok(italic(), "its title turns italic");
+    assert.equal(wheel().props.percentage, 100);
+    assert.equal(button().props.hover, "surface-press", "the wheel shows it can be pressed");
+    assert.equal(button().props.help, "Leaving Unread in 5m 00s.\nClick to dismiss it now.");
+    // It sits right of the session's time, and stays put as the menu button takes the time's place on hover.
+    /** What comes before the wheel in the row, and whether the wheel ends it. */
+    const leftOf = () => {
+        const parts = find(copy(), (item) => item.type === "frame").children;
+        const at = parts.findIndex((item) => String(item.props.key).endsWith("\nleave"));
+        return { node: parts[at - 1], last: at === parts.length - 1 };
+    };
+    assert.deepEqual([leftOf().node.type, leftOf().node.content, leftOf().last], ["text", "12m", true]);
+    find(copy(), (item) => item.type === "frame").props.onHover({ entered: true });
+    assert.deepEqual([leftOf().node.type, leftOf().last], ["iconButton", true]);
+    clock = start + 150000;
+    await flush();
+    assert.equal(wheel().props.percentage, 50);
+    assert.equal(button().props.help, "Leaving Unread in 2m 30s.\nClick to dismiss it now.");
+    clock = start + 255000;
+    await flush();
+    assert.equal(button().props.help, "Leaving Unread in 45s.\nClick to dismiss it now.");
+    clock = start + 300000;
+    await flush();
+    assert.deepEqual(order(), before.filter((name) => name !== title), "its time is up");
     assert.equal(texts(unreadRows(host.section().rows)[0])[1], "7");
+});
+
+test("opening a leaving session again starts its time over, and its wheel lets it go at once", async (t) => {
+    const start = Date.now();
+    let clock = start;
+    t.mock.method(Date, "now", () => clock);
+    const host = load({ demo: "unread" });
+    await flush();
+    const title = "Add Apple Pay to checkout";
+    const order = () => unreadRows(host.section().rows).map((row) => texts(row)[0]);
+    const copy = () => unreadRows(host.section().rows).find((row) => texts(row)[0] === title);
+    const wheel = () => find(copy(), (item) => item.type === "progressCircle");
+    const before = order();
+    const open = () => find(copy(), (item) => item.type === "frame").props.onPress();
+    open();
+    pressRow(host, "Retry failed payment webhooks");
+    clock = start + 120000;
+    await flush();
+    assert.equal(wheel().props.percentage, 60);
+    open();
+    await flush();
+    assert.ok(!wheel(), "read again");
+    clock = start + 240000;
+    pressRow(host, "Retry failed payment webhooks");
+    await flush();
+    assert.equal(wheel().props.percentage, 100, "its time starts over");
+    clock = start + 400000;
+    await flush();
+    assert.ok(wheel(), "5 minutes from when you left it again");
+    const button = find(copy(), (item) => typeof item.props.key === "string" && item.props.key.endsWith("\nleave"));
+    assert.equal(button.props.role, "button");
+    button.props.onPress();
+    assert.deepEqual(order(), before.filter((name) => name !== title), "it goes at once");
+    clock = start + 420000;
+    await flush();
+    assert.deepEqual(order(), before.filter((name) => name !== title), "and stays gone");
+});
+
+test("a session you leave while something goes on in it shows no wheel", async (t) => {
+    const start = Date.now();
+    let clock = start;
+    t.mock.method(Date, "now", () => clock);
+    const host = load({ demo: "unread" });
+    await flush();
+    const title = "Fix rounding in invoice totals";
+    const copy = () => unreadRows(host.section().rows).find((row) => texts(row)[0] === title);
+    find(copy(), (item) => item.type === "frame").props.onPress();
+    pressRow(host, "Retry failed payment webhooks");
+    await flush();
+    assert.ok(find(copy(), (item) => item.type === "loader"), "it runs");
+    assert.ok(!find(copy(), (item) => item.type === "progressCircle"));
+    clock = start + 600000;
+    await flush();
+    assert.ok(copy(), "it stays while it runs");
+});
+
+test("the leaving scene shows sessions read and left a while ago, their wheels part drained", async () => {
+    const host = load({ demo: "leaving" });
+    await flush();
+    const rows = unreadRows(host.section().rows);
+    /** @param {string} title */
+    const wheel = (title) => find(rows.find((row) => texts(row)[0] === title), (item) => item.type === "progressCircle");
+    assert.ok(Math.abs(wheel("Regex for UK postcodes").props.percentage - 80) < 1);
+    assert.ok(Math.abs(wheel("Review PR: parser test coverage").props.percentage - 40) < 1);
 });
 
 test("a waiting session's mark is a filled question mark, as big as the count in a group's count place", async () => {

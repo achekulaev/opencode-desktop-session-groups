@@ -45,10 +45,11 @@ function createDemoPlugin(latest, notify) {
  */
 
 /**
- * What the demo adds to the world: picking a scene, and the search text a scene types.
+ * What the demo adds to the world: picking a scene, and what a scene sets in the sidebar itself.
  * @typedef {object} DemoControls
  * @property {() => Promise<void>} pick Asks which scene to show.
- * @property {ScriptSignal<[string]>} Applied Fires with the scene's search text once it shows.
+ * @property {ScriptSignal<[string, { server: string, id: string, ago: number }[]]>} Applied Fires once the scene shows,
+ *     with its search text and the sessions it has you read and leave, each `ago` milliseconds ago.
  * @property {() => void} start Shows the first scene.
  */
 
@@ -358,7 +359,7 @@ function createDemoWorld(ctx, sceneId, notify) {
     const Dialog = ctx.GetService("Dialog");
     const prefs = createMemoryPrefs(initialPrefs(), notify);
     const CurrentChanged = /** @type {ScriptSignal<[]>} */ (ctx.CreateSignal());
-    const Applied = /** @type {ScriptSignal<[string]>} */ (ctx.CreateSignal());
+    const Applied = /** @type {ScriptSignal<[string, { server: string, id: string, ago: number }[]]>} */ (ctx.CreateSignal());
     /** @type {any[]} */
     let servers = [];
     /** @type {{ server: string, id: string } | undefined} */
@@ -400,7 +401,14 @@ function createDemoWorld(ctx, sceneId, notify) {
             }),
         );
         CurrentChanged.Fire();
-        Applied.Fire(scene.query || "");
+        /** @type {{ server: string, id: string, ago: number }[]} */
+        const leaving = [];
+        for (const { title, ago } of scene.leaving || [])
+            for (const { data, ids } of built) {
+                const id = ids.get(title);
+                if (id) leaving.push({ server: data.key, id, ago: agoMs(ago) });
+            }
+        Applied.Fire(scene.query || "", leaving);
         notify();
     }
 

@@ -69,6 +69,17 @@ const DOT = Object.freeze({ w: 7, h: 7, radius: 3.5 });
 const IDLE = Object.freeze({ w: 6, h: 6, radius: 3, fill: "text-faint", opacity: 0.35 });
 /** A dot's pulse while background work runs on after the agent is done: down to almost gone and back. */
 const PULSE = "blink:1.73:0.08";
+/** How long a session you read stays in the Unread group once you leave it. */
+const GRACE = 5 * MINUTE;
+/** The rank in the Unread group of a session that was unread when you opened it. */
+const UNREAD_RANK = 3;
+/**
+ * The wheel of a session leaving the Unread group, in the spinner's colours and as big as it draws: a ring 12 across
+ * with a 2-point stroke covers what a 14-point spinner does.
+ */
+const WHEEL = Object.freeze({ size: 12, strokeWidth: 2, track: /** @type {Color} */ ("border-base"), progress: /** @type {Color} */ ("icon-weak") });
+/** The wheel's box: as big as the menu button, so its round hover fill shows around the ring. */
+const WHEEL_BOX = Object.freeze({ w: 20, h: 20, radius: 10, center: true, shrink: false, hover: /** @type {Color} */ ("surface-press") });
 /** @param {UiIconButtonProps} props */
 const tool = (props) => ui.iconButton(Object.assign({ size: "small", variant: "ghost", shrink: false }, props));
 
@@ -82,6 +93,13 @@ function age(time, now, locale) {
     const date = new Date(time);
     const sameYear = date.getFullYear() === new Date(now).getFullYear();
     return date.toLocaleDateString(locale, sameYear ? { month: "short", day: "numeric" } : { year: "numeric", month: "short" });
+}
+
+/** Time left, in minutes and seconds such as 4m 05s, or only seconds under a minute. @param {number} ms */
+function timeLeft(ms) {
+    const seconds = Math.max(0, Math.ceil(ms / 1000));
+    const rest = seconds % 60;
+    return seconds < 60 ? `${rest}s` : `${Math.floor(seconds / 60)}m ${String(rest).padStart(2, "0")}s`;
 }
 
 /**
@@ -211,6 +229,17 @@ function createSidebar(ctx, deps) {
     let kept;
     /** The Unread groups' sessions as they were last built, with their ranks, by session key. @type {Map<string, number>} */
     let lastUnread = new Map();
+    /**
+     * Sessions you read there and left stay in the Unread group for `GRACE`, at the place they had, while nothing goes
+     * on in them: their rank, and when they leave, by session key. Opening one again starts its time over once you
+     * leave it again.
+     * @type {Map<string, { rank: number, until: number }>}
+     */
+    const leaving = new Map();
+    /** Fires each second while sessions are leaving the Unread group, to drain their wheels. */
+    const countdown = /** @type {ScriptSignal<[]>} */ (ctx.CreateSignal());
+    /** @type {TaskHandle | undefined} */
+    let countdownTask;
     /** The list has been drawn once: a view that shows after that fades in. */
     let drawn = false;
 
@@ -249,8 +278,13 @@ function createSidebar(ctx, deps) {
     world.CurrentChanged.Connect(() => {
         const current = world.current();
         reveal = current ? sessionKey(current.server, current.id) : undefined;
-        // Opening a session that was in the Unread group keeps it there; the one kept before leaves. It may already be
-        // read by now, so this looks at the group as it was last built.
+        // The session kept in the Unread group while you read it stays a while once you leave it. Opening one that's
+        // leaving keeps it again, and its time starts over when you leave it again.
+        if (kept && kept.key !== reveal) leaving.set(kept.key, { rank: kept.rank, until: Date.now() + GRACE });
+        if (reveal !== undefined) leaving.delete(reveal);
+        startCountdown();
+        // Opening a session that was in the Unread group keeps it there. It may already be read by now, so this looks at
+        // the group as it was last built.
         const rank = reveal === undefined ? undefined : lastUnread.get(reveal);
         kept = reveal !== undefined && rank !== undefined ? { key: reveal, rank } : undefined;
         if (!current) return;
@@ -269,6 +303,31 @@ function createSidebar(ctx, deps) {
     /** @param {string} server @param {string} id */
     function sessionKey(server, id) {
         return `s\n${server}\n${id}`;
+    }
+
+    /** Counts down each second while sessions are leaving the Unread group. */
+    function startCountdown() {
+        if (countdownTask === undefined && leaving.size > 0) countdownTask = task.delay(1, countDown);
+    }
+
+    /** Drains the wheels of the sessions leaving the Unread group, and takes out the ones whose time is up. */
+    function countDown() {
+        countdownTask = undefined;
+        const at = Date.now();
+        let gone = false;
+        for (const [key, item] of Array.from(leaving))
+            if (item.until <= at) {
+                leaving.delete(key);
+                gone = true;
+            }
+        if (gone) notify();
+        else countdown.Fire();
+        startCountdown();
+    }
+
+    /** Takes a session you left out of the Unread group before its time is up. @param {string} key */
+    function letGo(key) {
+        if (leaving.delete(key)) notify();
     }
 
     /** @param {string} key @param {boolean} entered */
@@ -442,19 +501,26 @@ function createSidebar(ctx, deps) {
          * unread.
          * @param {SessionEntry} entry
          */
-        const unreadRank = (entry) => (server.asking(entry.id) ? 0 : server.working(entry.id) ? 1 : server.background(entry.id) ? 2 : 3);
+        const unreadRank = (entry) =>
+            server.asking(entry.id) ? 0 : server.working(entry.id) ? 1 : server.background(entry.id) ? 2 : UNREAD_RANK;
         /**
-         * The Unread group's sessions, each kind newest first, with the session kept there while you read it. Only in
-         * the active list, and not while searching: the results show every match in its group.
-         * @type {{ entry: SessionEntry, rank: number }[]}
+         * The Unread group's sessions, each kind newest first, with the session kept there while you read it, and the
+         * ones you read and left, until their time is up. Only in the active list, and not while searching: the
+         * results show every match in its group.
+         * @type {{ entry: SessionEntry, rank: number, until?: number }[]}
          */
         const unreadList = [];
+        const clock = Date.now();
         if (actions.showUnread() && !archiveView && !searching)
             for (const entry of index.entries()) {
                 if (entry.archived) continue;
-                const held = kept && kept.key === sessionKey(server.key, entry.id) ? kept.rank : undefined;
-                const at = pending(entry) ? unreadRank(entry) : held;
-                if (at !== undefined) unreadList.push({ entry, rank: at });
+                const key = sessionKey(server.key, entry.id);
+                const held = kept && kept.key === key ? kept.rank : undefined;
+                const left = held === undefined ? leaving.get(key) : undefined;
+                const going = left && left.until > clock ? left : undefined;
+                if (pending(entry)) unreadList.push({ entry, rank: unreadRank(entry) });
+                else if (held !== undefined) unreadList.push({ entry, rank: held });
+                else if (going) unreadList.push({ entry, rank: going.rank, until: going.until });
             }
         unreadList.sort((a, b) => a.rank - b.rank || b.entry.updated - a.entry.updated);
 
@@ -561,8 +627,8 @@ function createSidebar(ctx, deps) {
                 unread: !open && unreadList.some(({ entry }) => shownUnread(entry)),
             });
             if (!open) return;
-            for (const { entry } of unreadList) {
-                rows.push({ key: `r\n${sessionKey(server.key, entry.id)}`, height: ROW, kind: "session", server, entry, depth: 1, here, inUnread: true });
+            for (const { entry, until } of unreadList) {
+                rows.push({ key: `r\n${sessionKey(server.key, entry.id)}`, height: ROW, kind: "session", server, entry, depth: 1, here, inUnread: true, until });
                 pushSubagents(rows, entry.id, 2, true);
             }
         }
@@ -802,10 +868,13 @@ function createSidebar(ctx, deps) {
         const lines = sessionMenu(server, entry, row.inUnread === true);
         const label = "Session actions";
         const color = selected || unread || asking ? "text-chrome" : recency(entry.updated, now).color;
+        // A session leaving the Unread group shows its title in italics (the user's experiment, 2026-12-23).
         const title =
             working || background
                 ? shimmer(entry.title, Object.assign({}, TITLE, { opacity: dim }, background && unread ? { weight: "semibold" } : {}), "text-chrome", still)
-                : ui.text(entry.title, TITLE, unread || asking ? { color, opacity: dim, weight: "semibold" } : { color, opacity: dim });
+                : row.until !== undefined
+                  ? ui.rich([{ text: entry.title, italic: true }], TITLE, { color, opacity: dim })
+                  : ui.text(entry.title, TITLE, unread || asking ? { color, opacity: dim, weight: "semibold" } : { color, opacity: dim });
         const hint = [
             entry.title,
             entry.directory,
@@ -841,6 +910,8 @@ function createSidebar(ctx, deps) {
                 hot
                     ? menuButton(row.key, label, () => void openMenu(row.key, label, lines, menuAt(row.key)))
                     : ui.text(age(entry.updated, now, App.Locale()), META, Object.assign(recency(entry.updated, now), { opacity: dim })),
+                // Right of the time, so it stays put as the menu button takes the time's place on hover.
+                row.until !== undefined && leavingWheel(server, entry, row.until),
             ]),
         );
         // Only groups take drops. The app draws a drop onto a row's top or bottom as a line between rows, which on a
@@ -869,6 +940,29 @@ function createSidebar(ctx, deps) {
                 HANDLE,
             ),
             [ui.box(HANDLE_BOX, [ui.icon(handleIcon, { size: 16, color: "icon-weak" })])],
+        );
+    }
+
+    /**
+     * The wheel of a session you read and left, in the Unread group: full as you leave it, it drains as its time there
+     * runs out. Pressing it takes the session out at once.
+     * @param {ServerActions} server @param {SessionEntry} entry @param {number} until
+     */
+    function leavingWheel(server, entry, until) {
+        const key = sessionKey(server.key, entry.id);
+        const left = Math.max(0, until - Date.now());
+        const when = timeLeft(left);
+        return ui.box(
+            WHEEL_BOX,
+            {
+                key: `r\n${key}\nleave`,
+                role: "button",
+                label: `Leaving Unread in ${when}. Dismiss it now`,
+                help: `Leaving Unread in ${when}.\nClick to dismiss it now.`,
+                helpSide: "right",
+                onPress: () => letGo(key),
+            },
+            [ui.progressCircle(Object.assign({}, WHEEL, { percentage: Math.min(100, (left * 100) / GRACE) }))],
         );
     }
 
@@ -1552,7 +1646,9 @@ function createSidebar(ctx, deps) {
                 reveal = undefined;
             }
         }
-        const versions = list.map((row) => (isHot(row.key) ? "hot" : ""));
+        // A leaving session's row draws again as its wheel drains.
+        const clock = Date.now();
+        const versions = list.map((row) => (isHot(row.key) ? "hot" : "") + (row.until !== undefined ? `:${Math.ceil((row.until - clock) / 1000)}` : ""));
         // Each view is its own list in its own box. Switching swaps one for the other, fading the new one in at its
         // top, instead of one list animating rows out and in and changing its groups in place. The first draw doesn't
         // fade.
@@ -1587,13 +1683,13 @@ function createSidebar(ctx, deps) {
     return {
         /**
          * The search field draws again as it's typed in, focused or left, which the editor's version follows; the
-         * list only as its data or hovering changes.
+         * list only as its data or hovering changes, or the wheels of sessions leaving the Unread group drain.
          * @param {View} view
          */
         render: (view) =>
             ui.col({ key: "sg-section", w: "full", gap: 6 }, [
                 view.Memo("sg-toolbar", `${changed.Version()}:${search.Version()}:${view.dark}`, toolbar),
-                view.Memo("sg-body", `${changed.Version()}:${hover.Version()}:${view.dark}:${!!view.reducedMotion}`, () => section(view)),
+                view.Memo("sg-body", `${changed.Version()}:${hover.Version()}:${countdown.Version()}:${view.dark}:${!!view.reducedMotion}`, () => section(view)),
             ]),
         /** Puts the keyboard in the search field. */
         focusSearch: () => search.Focus(),
@@ -1601,6 +1697,19 @@ function createSidebar(ctx, deps) {
         setSearch(text) {
             search.SetText(text);
             setQuery(text);
+        },
+        /**
+         * Sessions read and left a while ago, `ago` milliseconds, which leave the Unread group as their time is up, in
+         * place of any before. Demo scenes set them.
+         * @param {{ server: string, id: string, ago: number }[]} list
+         */
+        setLeaving(list) {
+            leaving.clear();
+            kept = undefined;
+            const at = Date.now();
+            for (const item of list) leaving.set(sessionKey(item.server, item.id), { rank: UNREAD_RANK, until: at - item.ago + GRACE });
+            startCountdown();
+            notify();
         },
     };
 }

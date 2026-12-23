@@ -91,6 +91,8 @@ const { withAncestors } = require("./groups");
  * @property {string[]} [expanded] Sessions and subagents whose subagents show.
  * @property {boolean} [showArchived] The Archive view is open.
  * @property {boolean} [showUnread] The Unread group shows on top of each server's groups.
+ * @property {{ title: string, ago: Ago }[]} [leaving] Sessions you read and left `ago`, under 5m, which stay in the
+ *     Unread group until 5 minutes after you left them, their wheels draining. They need to be read.
  * @property {string} [query] Typed into the search field.
  */
 
@@ -300,6 +302,20 @@ const scenes = [
         showUnread: true,
     },
     {
+        id: "leaving",
+        title: "Leaving Unread",
+        description: "Sessions you read and left stay in the Unread group for 5 minutes, a wheel by their time draining",
+        world,
+        current: "Weekly dependency updates",
+        collapsed: ["Acme Store/Mobile app", "Open source", "Research"],
+        ungroupedCollapsed: true,
+        showUnread: true,
+        leaving: [
+            { title: "Regex for UK postcodes", ago: "1m" },
+            { title: "Review PR: parser test coverage", ago: "3m" },
+        ],
+    },
+    {
         id: "archive",
         title: "Archive",
         description: "The Archive view: archived sessions and an archived group in their group tree, with the way back",
@@ -362,6 +378,8 @@ function sceneProblems(scene) {
     const names = new Set();
     /** @type {string[]} */
     const paths = [];
+    /** Root sessions' states, by title. @type {Map<string, DemoState>} */
+    const states = new Map();
     for (const server of servers) {
         if (names.has(server.name)) problems.push(`two servers are named "${server.name}"`);
         names.add(server.name);
@@ -369,6 +387,7 @@ function sceneProblems(scene) {
         for (const session of server.sessions) {
             if (!/^(now|\d+[mhdw])$/.test(session.ago)) problems.push(`"${session.title}": ago is not now or a number of m, h, d or w`);
             visit(session);
+            states.set(session.title, session.state || "read");
             if (session.group) paths.push(session.group);
         }
         for (const group of server.groups) paths.push(group.path);
@@ -380,6 +399,10 @@ function sceneProblems(scene) {
     for (const path of scene.collapsed || []) if (!groups.has(path)) problems.push(`collapsed: there is no group ${path}`);
     for (const name of scene.collapsedServers || [])
         if (!names.has(name)) problems.push(`collapsedServers: no server is named "${name}"`);
+    for (const { title, ago } of scene.leaving || []) {
+        if (states.get(title) !== "read") problems.push(`leaving: no read session is titled "${title}"`);
+        if (!/^(now|[1-4]m)$/.test(ago)) problems.push(`leaving: "${title}" was left ${ago} ago, not now or 1m to 4m`);
+    }
     return problems.map((problem) => `${scene.id}: ${problem}`);
 }
 
