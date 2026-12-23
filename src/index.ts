@@ -426,7 +426,7 @@ export default Plugin.define({
       editor.add({
         name: "archive",
         description:
-          "Archive an OpenCode session, or restore it with archived: false. An archived session leaves the app's sidebar but keeps its session group. Restoring a session in an archived group restores the group too. Nothing is deleted.",
+          "Archive an OpenCode session, or restore it with archived: false. An archived session leaves the app's sidebar but keeps its session group. Restoring a session in an archived group restores the group too. Nothing is deleted. While the desktop app is open, archiving stops what the session runs: its agent, its subagents and their background commands. Archiving the current session stops this reply too, so do it last.",
         input: {
           type: "object",
           properties: {

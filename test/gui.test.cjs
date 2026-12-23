@@ -232,7 +232,18 @@ function liveServer(extra = {}, options = {}) {
                 return { ok: true, status: 204, text: "" };
             }
             if (path === "/api/experimental/job?status=running") return ok({ data: jobs });
-            if (method === "POST" && /^\/api\/experimental\/job\/[^/]+\/cancel$/.test(path)) return { ok: true, status: 204, text: "" };
+            const owner = /^\/api\/experimental\/job\?sessionID=([^&]+)&descendants=true&status=running$/.exec(path);
+            if (owner) {
+                const root = decodeURIComponent(owner[1]);
+                /** @param {string | undefined} id */
+                const under = (id) => {
+                    for (let depth = 0; id && depth < 20; depth++, id = sessions[id] && sessions[id].parentID) if (id === root) return true;
+                    return false;
+                };
+                return ok({ data: jobs.filter((job) => job.status === "running" && under(job.sessionID)) });
+            }
+            if (method === "POST" && /^\/api\/experimental\/job\/[^/]+\/cancel(\?quiet=true)?$/.test(path)) return { ok: true, status: 204, text: "" };
+            if (method === "POST" && /^\/api\/session\/[^/]+\/interrupt$/.test(path)) return ok({ interrupted: false });
             const parent = /^\/api\/session\?parentID=([^&]+)/.exec(path);
             if (parent) {
                 const id = decodeURIComponent(parent[1]);
@@ -245,6 +256,13 @@ function liveServer(extra = {}, options = {}) {
             if (path.includes("/form")) return ok({ data: [] });
             if (method === "PATCH") {
                 if (body.metadata && id) sessions[id[1]].metadata = body.metadata;
+                // As OpenCode's server does, archiving sets the time and says so in an event.
+                if (body.archived !== undefined && id) {
+                    const sessionID = id[1];
+                    sessions[sessionID].time = Object.assign({}, sessions[sessionID].time, { archived: body.archived ? Date.now() : undefined });
+                    const type = body.archived ? "session.archived" : "session.unarchived";
+                    Promise.resolve().then(() => events["session."].Fire({ type, data: { sessionID }, serverId: "local" }));
+                }
                 return { ok: true, status: 204, text: "" };
             }
             return { ok: false, status: 404, text: "Not found" };
@@ -261,7 +279,7 @@ function liveServer(extra = {}, options = {}) {
         Changed: signal(),
         Current: () => "local",
     };
-    return { services: { Server, Servers }, requests, events, jobs };
+    return { services: { Server, Servers }, requests, events, jobs, sessions };
 }
 
 test("the live sidebar loads sessions and groups, follows events and moves dropped sessions", async () => {
@@ -686,6 +704,101 @@ test("a session's background work lists under it, before its subagents, and a sh
         shown.map((row) => texts(row)[0]),
         ["banner.png", "Read the docs"],
     );
+});
+
+test("archiving a session, however it's archived, stops its agent, its subagents and their background work, quietly", async () => {
+    const now = Date.now();
+    const server = liveServer({
+        sub_1: {
+            id: "sub_1",
+            parentID: "ses_1",
+            title: "Run the tests",
+            time: { created: now - 4900, busy: now - 4900 },
+            location: { directory: "/Users/me/work" },
+        },
+    });
+    server.jobs.push(
+        { id: "sh_1", sessionID: "ses_1", kind: "shell", status: "running", title: "npm run dev", time: { started: now } },
+        { id: "sh_2", sessionID: "sub_1", kind: "shell", status: "running", title: "npm test --watch", time: { started: now } },
+        { id: "sh_3", sessionID: "ses_2", kind: "shell", status: "running", title: "sleep 60", time: { started: now } },
+    );
+    const host = load({ services: server.services });
+    await flush();
+    for (const id of ["ses_1", "sub_1", "ses_2"]) server.events["session."].Fire({ type: "session.execution.started", data: { sessionID: id }, serverId: "local" });
+    await flush();
+    const posts = () => server.requests.filter((request) => request.method === "POST").map((request) => request.path);
+
+    // Archived outside the section, as Cmd+Shift+S does: OpenCode stops nothing, so the section does.
+    server.requests.splice(0);
+    server.sessions.ses_1.time = Object.assign({}, server.sessions.ses_1.time, { archived: Date.now() });
+    server.events["session."].Fire({ type: "session.archived", data: { sessionID: "ses_1" }, serverId: "local" });
+    await flush();
+    const stopped = posts();
+    assert.deepEqual(stopped.slice().sort(), [
+        "/api/experimental/job/sh_1/cancel?quiet=true",
+        "/api/experimental/job/sh_2/cancel?quiet=true",
+        "/api/session/ses_1/interrupt",
+        "/api/session/sub_1/interrupt",
+    ]);
+    // The agents stop before their jobs do, so none starts more work.
+    assert.ok(stopped.slice(0, 2).every((path) => path.endsWith("/interrupt")));
+    // The other session's work goes on.
+    const row = host.section().rows[lines(host.section().rows).findIndex((line) => line.startsWith("Explore the code"))];
+    assert.ok(find(row, (item) => item.type === "loader"));
+
+    // A session restored before the section gets to it keeps running.
+    server.requests.splice(0);
+    server.events["session."].Fire({ type: "session.archived", data: { sessionID: "ses_2" }, serverId: "local" });
+    await flush();
+    assert.deepEqual(posts(), []);
+});
+
+test("Archive group names the sessions inside that still run, and archiving stops them", async () => {
+    const server = liveServer();
+    server.jobs.push({ id: "sh_1", sessionID: "ses_1", kind: "shell", status: "running", title: "npm run dev", time: { started: Date.now() } });
+    const menu = menus();
+    /** @type {any[]} */
+    const asked = [];
+    let answer = false;
+    const host = load({
+        services: Object.assign(server.services, {
+            Menu: menu.Menu,
+            Dialog: {
+                Open() {},
+                Close() {},
+                IsOpen: () => false,
+                ConfirmAsync: async (/** @type {any} */ spec) => {
+                    asked.push(spec);
+                    return answer;
+                },
+                PromptAsync: async () => null,
+                SelectAsync: async () => null,
+            },
+        }),
+    });
+    await flush();
+    const archive = async () => {
+        const { rows } = host.section();
+        const row = rows[lines(rows).findIndex((line) => line.startsWith("Work"))];
+        menu.pick.title = "Archive group";
+        await find(row, (item) => item.type === "frame").props.onContextMenu({ x: 0, y: 0 });
+        await flush();
+    };
+
+    await archive();
+    assert.equal(asked.length, 1);
+    assert.equal(
+        asked[0].body,
+        "The group, its subgroups and the 1 session inside are archived, and their tabs close. “Fix the login bug” is still running: it stops, with its subagents and background work. You can restore the group later, then restore each session you want back from its own menu.",
+    );
+    assert.equal(asked[0].confirmLabel, "Stop and archive");
+    assert.ok(!server.requests.some((request) => request.method === "PATCH" || request.path.endsWith("/interrupt")), "cancelled, nothing changes");
+
+    answer = true;
+    await archive();
+    assert.ok(server.requests.some((request) => request.method === "PATCH" && request.path === "/api/session/ses_1" && request.body.archived === true));
+    assert.ok(server.requests.some((request) => request.method === "POST" && request.path === "/api/session/ses_1/interrupt"));
+    assert.ok(server.requests.some((request) => request.method === "POST" && request.path === "/api/experimental/job/sh_1/cancel?quiet=true"));
 });
 
 /** How tall the rows are, as the list lays them out: each holds the space above it. @param {any[]} rows */

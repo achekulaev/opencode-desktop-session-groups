@@ -721,6 +721,47 @@ function createServer(env, key) {
         }
     }
 
+    /**
+     * Stops everything an archived session runs, however it was archived: its agent and the subagents under it that
+     * run, then the background jobs they own, such as shell commands. OpenCode's archive stops none of it. The agents
+     * stop first, so none starts new work as its jobs stop, and the jobs stop quietly: a job's notice of its own end
+     * would wake the archived session's agent again.
+     * @param {string} id
+     */
+    async function stopArchived(id) {
+        try {
+            const answer = await request("GET", `/api/session/${enc(id)}`);
+            const item = answer && answer.data;
+            // Restored since, or gone.
+            if (!item || !item.time || !item.time.archived) return;
+        } catch (_) {
+            return;
+        }
+        const agents = [id].concat(Array.from(running).filter((other) => other !== id && withParents([other]).has(id)));
+        await Promise.all(agents.map((other) => request("POST", `/api/session/${enc(other)}/interrupt`).catch(() => undefined)));
+        /** @type {Set<string>} */
+        const owned = new Set();
+        for (const job of jobs.values()) if (withParents([job.sessionID]).has(id)) owned.add(job.id);
+        try {
+            const answer = await request("GET", `/api/experimental/job?sessionID=${enc(id)}&descendants=true&status=running`);
+            for (const job of (answer && answer.data) || []) if (job && typeof job.id === "string") owned.add(job.id);
+        } catch (_) {
+            // A server without background jobs, or unreachable: the jobs known here still stop.
+        }
+        let changed = false;
+        await Promise.all(
+            Array.from(owned, async (job) => {
+                try {
+                    await request("POST", `/api/experimental/job/${enc(job)}/cancel?quiet=true`);
+                    if (jobs.delete(job)) changed = true;
+                } catch (_) {
+                    // Finished meanwhile, or unreachable.
+                }
+            }),
+        );
+        if (changed) statusChanged();
+    }
+
     // ---- Events ------------------------------------------------------------------------------------------------------
 
     /**
@@ -782,6 +823,7 @@ function createServer(env, key) {
             case "session.metadata.updated":
                 return patch(id, { group: groups.readGroup(data.metadata) });
             case "session.archived":
+                task.spawn(stopArchived, id);
                 if (tracked) task.spawn(refreshOne, id);
                 return;
             case "session.unarchived":

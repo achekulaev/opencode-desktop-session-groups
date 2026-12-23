@@ -301,7 +301,23 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
     const writer = {
         setGroup: done,
         rename: done,
-        setArchived: done,
+        /** Archiving stops the session's work, as it does on a live server. @param {string} id @param {boolean} archived */
+        async setArchived(id, archived) {
+            if (!archived) return;
+            /** @param {string} other */
+            const within = (other) => {
+                for (let current = /** @type {string | undefined} */ (other), depth = 0; current && depth < 20; depth++) {
+                    if (current === id) return true;
+                    const child = children.get(current);
+                    current = child && child.parentID;
+                }
+                return false;
+            };
+            for (const other of Array.from(running)) if (within(other)) running.delete(other);
+            for (const other of Array.from(waiting)) if (within(other)) waiting.delete(other);
+            for (const [job, item] of Array.from(jobs)) if (item.line.includes(id)) jobs.delete(job);
+            notify();
+        },
         view: done,
         remove: done,
         /** @param {string} id */

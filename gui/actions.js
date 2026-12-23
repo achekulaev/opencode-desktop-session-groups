@@ -16,6 +16,22 @@ const PENDING_FOR = 30 * 60000;
  */
 
 /**
+ * What archiving a group's confirmation says of the sessions inside that still run: up to three by name, and that they
+ * stop. Empty when none run.
+ * @param {SessionEntry[]} busy
+ */
+function stopping(busy) {
+    if (busy.length === 0) return "";
+    const titles = busy.slice(0, 3).map((entry) => `“${entry.title}”`);
+    const rest = busy.length - titles.length;
+    const named =
+        rest > 0 ? `${titles.join(", ")} and ${rest} more` : titles.length === 1 ? titles[0] : `${titles.slice(0, -1).join(", ")} and ${titles[titles.length - 1]}`;
+    return busy.length === 1
+        ? ` ${named} is still running: it stops, with its subagents and background work.`
+        : ` ${named} are still running: they stop, with their subagents and background work.`;
+}
+
+/**
  * What every server's actions share.
  * @typedef {object} Shared
  * @property {ToastService} Toast
@@ -413,32 +429,21 @@ function createServerActions(shared, server, prefs) {
     }
 
     /**
-     * Archives the group with its subgroups, and every session in them, after the user confirms. Not while a session
-     * inside is running or waiting for an answer.
+     * Archives the group with its subgroups, and every session in them, after the user confirms. Sessions inside that
+     * run, wait for an answer or have background work stop, as every archived session does; the confirmation names them.
      * @param {string} path
      */
     async function archiveGroup(path) {
         await ready();
         if (missing()) return;
         const name = groups.nameOf(path);
-        const sessions = inGroup(path);
-        const busy = sessions.filter((entry) => server.working(entry.id) || server.asking(entry.id));
-        if (busy.length > 0) {
-            const titles = busy.slice(0, 3).map((entry) => `“${entry.title}”`);
-            const more = busy.length > titles.length ? `, and ${busy.length - titles.length} more` : "";
-            Toast.Show({
-                variant: "error",
-                title: `Can't archive ${name} yet`,
-                description: `${groups.plural(busy.length, "session", "sessions")} inside ${busy.length === 1 ? "is" : "are"} running: ${titles.join(", ")}${more}. Archive the group once ${busy.length === 1 ? "it finishes" : "they finish"}.`,
-            });
-            return;
-        }
-        const live = sessions.filter((entry) => !entry.archived);
+        const live = inGroup(path).filter((entry) => !entry.archived);
         if (live.length > 0) {
+            const busy = live.filter((entry) => server.working(entry.id) || server.asking(entry.id) || server.background(entry.id));
             const ok = await Dialog.ConfirmAsync({
                 title: `Archive ${name}${on()}?`,
-                body: `The group, its subgroups and the ${groups.plural(live.length, "session", "sessions")} inside are archived, and their tabs close. You can restore the group later, then restore each session you want back from its own menu.`,
-                confirmLabel: "Archive group",
+                body: `The group, its subgroups and the ${groups.plural(live.length, "session", "sessions")} inside are archived, and their tabs close.${stopping(busy)} You can restore the group later, then restore each session you want back from its own menu.`,
+                confirmLabel: busy.length > 0 ? "Stop and archive" : "Archive group",
             });
             if (!ok) return;
         }

@@ -22,4 +22,5 @@
 - **Deleting a running session stops it:** OpenCode 2.6.7's `Session.remove` interrupts the session and waits for it
   to go idle, cancels its background jobs and closes its model connection before deleting it, then removes its
   subagents the same way. Found in the server's bundle (`strings` on `Contents/Resources/opencode-cli`, search
-  `Session.remove`). So **Delete…** needs no stop of its own first.
+  `Session.remove`). So **Delete…** needs no stop of its own first. **Archive** does need one:
+  [Archiving stops a session's work](archive-stops-work.md).

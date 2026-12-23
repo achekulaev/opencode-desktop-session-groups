@@ -150,7 +150,9 @@ the section still lists that server's sessions in their groups, but it can't cre
   **Move to group…** in its `⋯` menu, click the group button in the session's header, or type `/group Work/Client` in
   the prompt. To take it out of its group, drag it onto Ungrouped, or pick **No group** in **Move to group…**.
 - **Archive:** **Archive** in a session's `⋯` menu takes it out of OpenCode's session list and your active groups, and
-  keeps it in the Archive view, in its group. The archive button at the top of the section opens the Archive view:
+  keeps it in the Archive view, in its group. A running session stops, with its subagents and its background work,
+  such as shell commands. That goes for any way of archiving while the app is open: **Cmd+Shift+S**, OpenCode's own
+  session list and the `session_groups_archive` tool too. The archive button at the top of the section opens the Archive view:
   archived sessions and groups in their groups and subgroups, with only the groups that hold something archived, and
   its own collapsed groups. **Back to sessions**, or the archive button again, returns to the active list. An archived
   session's menu also has **Delete…**, which deletes it with its messages and subagent sessions for good, after you
@@ -161,8 +163,8 @@ the section still lists that server's sessions in their groups, but it can't cre
   and **Delete…** shows under **Archive**. It deletes the session with its messages and subagent sessions for good,
   after you confirm. A running session stops first, with its subagents and background commands.
 - **Archive a group:** **Archive group** in a group's `⋯` menu archives the group, its subgroups and every session in
-  them, and closes those sessions' tabs. It asks first when the group holds sessions that aren't archived yet, and it
-  refuses while a session inside is running or waiting for your answer. The Archive view lists archived groups in their
+  them, and closes those sessions' tabs. It asks first when the group holds sessions that aren't archived yet, and
+  names the ones still running, which stop as they're archived. The Archive view lists archived groups in their
   parent groups. **Restore group** in an archived group's menu there brings it back to the active list. Its sessions
   are still archived, so restore each one you want back from its own menu. Restoring a session in an archived group,
   sending a message in one, moving a session into one, or starting a new session there brings the group back too. A subgroup restored on its
@@ -256,7 +258,7 @@ groups". Tools that act on a session use the current one unless they're given a 
 | `session_groups_create` | Creates a session in a group, optionally with a first message it starts working on. It uses the calling session's model and the group's default folder, unless it's given a `directory`. |
 | `session_groups_move` | Moves a session to a group, creating the group if needed. |
 | `session_groups_remove` | Takes a session out of its group. |
-| `session_groups_archive` | Archives a session, or restores it with `archived: false`. Restoring a session in an archived group brings the group back too. |
+| `session_groups_archive` | Archives a session, or restores it with `archived: false`. Restoring a session in an archived group brings the group back too. While the app is open, archiving stops what the session runs, as **Archive** does. |
 
 The tools read and write the same data as the section, so it updates as soon as the agent changes something. A
 subagent's session belongs to its parent session's group.
@@ -281,7 +283,8 @@ session's folder as the resource. OpenCode allows it by default. To be asked fir
 - **Collapsed groups, whether the Archive view is open, whether the Unread group shows and its grace period, unread
   marks and the list's height** are saved in OpenCode Desktop. The agent tools don't see them. Which sessions show their subagents is kept
   in memory only.
-- **Archiving** uses OpenCode's own archive, the same as **Cmd+Shift+S**.
+- **Archiving** uses OpenCode's own archive, the same as **Cmd+Shift+S**. OpenCode's archive stops nothing on its
+  own: the section stops an archived session's work, so that needs the app open.
 
 While the app is connected to more than one server, the list shows each one under its name, the app's own server
 first. A server that loaded its sessions stays listed while the app reconnects to it, marked **Not connected**. A
