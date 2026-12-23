@@ -69,8 +69,13 @@ const DOT = Object.freeze({ w: 7, h: 7, radius: 3.5 });
 const IDLE = Object.freeze({ w: 6, h: 6, radius: 3, fill: "text-faint", opacity: 0.35 });
 /** A dot's pulse while background work runs on after the agent is done: down to almost gone and back. */
 const PULSE = "blink:1.73:0.08";
-/** The rank in the Unread group of a session that was unread when you opened it. */
+/** The rank in the Unread group of an unread session. */
 const UNREAD_RANK = 3;
+/**
+ * The rank in the Unread group of a session you read and left: below the unread ones, whatever it was when you opened
+ * it (the user's choice, 2026-12-23).
+ */
+const LEAVING_RANK = 4;
 /**
  * The wheel of a session leaving the Unread group, in the spinner's colours and as big as it draws: a ring 12 across
  * with a 2-point stroke covers what a 14-point spinner does.
@@ -228,10 +233,10 @@ function createSidebar(ctx, deps) {
     /** The Unread groups' sessions as they were last built, with their ranks, by session key. @type {Map<string, number>} */
     let lastUnread = new Map();
     /**
-     * Sessions you read there and left stay in the Unread group for the Unread grace period, at the place they had,
-     * while nothing goes on in them: their rank, and when you left them, by session key. Opening one again starts its
-     * time over once you leave it again.
-     * @type {Map<string, { rank: number, left: number }>}
+     * Sessions you read there and left stay in the Unread group for the Unread grace period, below its other sessions,
+     * while nothing goes on in them: when you left them, by session key. Opening one again starts its time over once
+     * you leave it again.
+     * @type {Map<string, number>}
      */
     const leaving = new Map();
     /** The Unread grace period, in milliseconds: 0 when sessions leave the Unread group as you leave them. */
@@ -280,7 +285,7 @@ function createSidebar(ctx, deps) {
         reveal = current ? sessionKey(current.server, current.id) : undefined;
         // The session kept in the Unread group while you read it stays a while once you leave it. Opening one that's
         // leaving keeps it again, and its time starts over when you leave it again.
-        if (kept && kept.key !== reveal && grace() > 0) leaving.set(kept.key, { rank: kept.rank, left: Date.now() });
+        if (kept && kept.key !== reveal && grace() > 0) leaving.set(kept.key, Date.now());
         if (reveal !== undefined) leaving.delete(reveal);
         startCountdown();
         // Opening a session that was in the Unread group keeps it there. It may already be read by now, so this looks at
@@ -315,8 +320,8 @@ function createSidebar(ctx, deps) {
         countdownTask = undefined;
         const at = Date.now() - grace();
         let gone = false;
-        for (const [key, item] of Array.from(leaving))
-            if (item.left <= at) {
+        for (const [key, left] of Array.from(leaving))
+            if (left <= at) {
                 leaving.delete(key);
                 gone = true;
             }
@@ -499,7 +504,7 @@ function createSidebar(ctx, deps) {
         const pending = (entry) => server.asking(entry.id) || server.working(entry.id) || server.background(entry.id) || server.unread(entry);
         /**
          * The Unread group lists waiting for an answer first, then running, then with background work running, then
-         * unread.
+         * unread, then the ones you read and left (`LEAVING_RANK`).
          * @param {SessionEntry} entry
          */
         const unreadRank = (entry) =>
@@ -519,10 +524,10 @@ function createSidebar(ctx, deps) {
                 const key = sessionKey(server.key, entry.id);
                 const held = kept && kept.key === key ? kept.rank : undefined;
                 const left = held === undefined ? leaving.get(key) : undefined;
-                const going = left && left.left + period > clock ? left : undefined;
+                const going = left !== undefined && left + period > clock;
                 if (pending(entry)) unreadList.push({ entry, rank: unreadRank(entry) });
                 else if (held !== undefined) unreadList.push({ entry, rank: held });
-                else if (going) unreadList.push({ entry, rank: going.rank, until: going.left + period });
+                else if (going) unreadList.push({ entry, rank: LEAVING_RANK, until: left + period });
             }
         unreadList.sort((a, b) => a.rank - b.rank || b.entry.updated - a.entry.updated);
 
@@ -1743,7 +1748,7 @@ function createSidebar(ctx, deps) {
             leaving.clear();
             kept = undefined;
             const at = Date.now();
-            for (const item of list) leaving.set(sessionKey(item.server, item.id), { rank: UNREAD_RANK, left: at - item.ago });
+            for (const item of list) leaving.set(sessionKey(item.server, item.id), at - item.ago);
             startCountdown();
             notify();
         },

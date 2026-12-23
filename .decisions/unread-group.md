@@ -47,8 +47,10 @@ With Show Unread on (the `showUnread` pref, off by default), each server's tree 
   demo marks a session read before `CurrentChanged` fires, so the handler looks the session up in `lastUnread`, the
   group as it was last built, not in its state now.
 - **Then the grace period** (2026-12-23, the user's choices): once you open another session, the one you read stays
-  for the Unread grace period, at its place, while nothing goes on in it (`leaving` in `gui/sidebar.js`). Opening it
-  again starts that over when you leave it again. A session running or with background work stays for that, with no
+  for the Unread grace period while nothing goes on in it (`leaving` in `gui/sidebar.js`). Opening it again starts
+  that over when you leave it again. It moves below the unread sessions, with the others leaving, newest first
+  (`LEAVING_RANK`), whatever it was when you opened it: at first it kept its place, so a session that finished while
+  you read it sat among the running ones, above them when newer, and the user wanted it below them. A session running or with background work stays for that, with no
   wheel. **Mark as read** from the menu takes a session out at once, as the user chose: only leaving one starts the
   grace period. That goes for a leaving session and the one you're reading too (`markRead` in `gui/sidebar.js`): at
   first one marked unread and then read again stayed, kept or with its time still running, and the user found that

@@ -1174,7 +1174,7 @@ test("the Unread group hides while it holds nothing, while searching and in the 
     assert.equal(unreadRows(host.section().rows).length, 0, "not in the Archive view");
 });
 
-test("a session read from the Unread group stays there, in its place, for 5 minutes after you leave it, its wheel draining", async (t) => {
+test("a session read from the Unread group keeps its place while you read it, then stays below the unread ones for 5 minutes, its wheel draining", async (t) => {
     const start = Date.now();
     let clock = start;
     t.mock.method(Date, "now", () => clock);
@@ -1200,7 +1200,8 @@ test("a session read from the Unread group stays there, in its place, for 5 minu
     assert.ok(!italic());
     pressRow(host, "Retry failed payment webhooks");
     await flush();
-    assert.deepEqual(order(), before, "it stays once you leave it");
+    // Newer than the unread sessions below it, it still goes below them.
+    assert.deepEqual(order(), before.filter((name) => name !== title).concat(title), "it stays below the unread ones once you leave it");
     assert.ok(italic(), "its title turns italic");
     assert.equal(wheel().props.percentage, 100);
     assert.equal(button().props.hover, "surface-press", "the wheel shows it can be pressed");
@@ -1408,7 +1409,7 @@ test("a session you leave while something goes on in it shows no wheel", async (
     assert.ok(copy(), "it stays while it runs");
 });
 
-test("the leaving scene shows sessions read and left a while ago, their wheels part drained", async () => {
+test("the leaving scene shows sessions read and left a while ago at the bottom of the Unread group, their wheels part drained", async () => {
     const host = load({ demo: "leaving" });
     await flush();
     const rows = unreadRows(host.section().rows);
@@ -1416,6 +1417,11 @@ test("the leaving scene shows sessions read and left a while ago, their wheels p
     const wheel = (title) => find(rows.find((row) => texts(row)[0] === title), (item) => item.type === "progressCircle");
     assert.ok(Math.abs(wheel("Regex for UK postcodes").props.percentage - 80) < 1);
     assert.ok(Math.abs(wheel("Review PR: parser test coverage").props.percentage - 40) < 1);
+    // They come last, below the unread ones, newest first.
+    assert.deepEqual(
+        rows.slice(-2).map((row) => texts(row)[0]),
+        ["Regex for UK postcodes", "Review PR: parser test coverage"],
+    );
 });
 
 test("a waiting session's mark is a filled question mark, as big as the count in a group's count place", async () => {

@@ -172,8 +172,9 @@ the section still lists that server's sessions in their groups, but it can't cre
   server's groups, and **Hide Unread**, there or in the Unread group's own `⋯` menu, takes it away. It lists sessions waiting for your answer first, then running
   ones, then ones with background work still running, then unread ones, each newest first, and hides while there are none. A session you open from it stays there,
   where it was, while you read it, so its row doesn't move from under the pointer. Once you open another session, it
-  stays for the Unread grace period, 5 minutes unless you pick 15 minutes, 1 minute or None under **Unread grace
-  period**, after **Hide Unread** in either menu. Meanwhile its title is in italics and a wheel right of its time drains
+  moves below the unread ones, with the other sessions you've left there, newest first. It stays for the Unread grace
+  period, 5 minutes unless you pick 15 minutes, 1 minute or None under **Unread grace period**, after **Hide Unread**
+  in either menu. Meanwhile its title is in italics and a wheel right of its time drains
   as the time runs out. Hover the wheel to see how long is left, and click it to take the session out at once. **Mark
   as read** in its menu takes it out at once too. Opening the session again starts its time over once you leave it
   again. A session that starts running again stays for that instead, with no wheel. With None, a session leaves as you
