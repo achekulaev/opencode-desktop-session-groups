@@ -24,6 +24,10 @@ The user publishes with a security key in the browser, never with a one-time pas
   404 on `/-/v1/done`. Waiting for the background command to report back is too slow. Run one background command
   that starts the publish, waits for the link to show up in the log, `open`s it and then waits for npm, as on
   2026-12-18 for 0.8.3 and 2026-12-21 for 0.9.0.
+- **Read the whole link:** the log can hold half the link as it's read. On 2026-12-23, for 0.11.0, a match of
+  `auth/cli/[A-Za-z0-9_-]+` opened `…/auth/cli/2b8d3815-d91a-4ba0-a195`, cut before its last part, and the user got a
+  404 page; opening the full link from the log then worked. Wait for the `Press ENTER` line after the link, and match
+  its whole id, `auth/cli/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`.
 - **Tag:** tag `v<version>` and push the tag when publishing, not when bumping. Tag the commit that's published,
   which can come after the `Release` commit when more work went into the same version before it was published, as
   in 0.9.0. Ask before publishing; a bump alone doesn't mean publish.
