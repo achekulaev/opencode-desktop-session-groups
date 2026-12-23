@@ -1254,6 +1254,45 @@ test("opening a leaving session again starts its time over, and its wheel lets i
     assert.deepEqual(order(), before.filter((name) => name !== title), "and stays gone");
 });
 
+test("Mark as read takes a session out of the Unread group at once, the one leaving and the one you're reading too", async () => {
+    /** The menu item the stand-in menu picks. */
+    let pick = "";
+    const host = load({
+        demo: "unread",
+        services: { Menu: { OpenAsync: async (/** @type {any} */ spec) => spec.items.find((/** @type {any} */ item) => item.title === pick).id } },
+    });
+    await flush();
+    const order = () => unreadRows(host.section().rows).map((row) => texts(row)[0]);
+    const copy = (/** @type {string} */ title) => unreadRows(host.section().rows).find((row) => texts(row)[0] === title);
+    /** Picks `item` in the menu of the copy titled `title`. @param {string} title @param {string} item */
+    const menu = async (title, item) => {
+        pick = item;
+        await find(copy(title), (node) => node.type === "frame").props.onContextMenu({ x: 0, y: 0 });
+        await flush();
+    };
+    const before = order();
+    // Read and left, then marked unread and read again.
+    const apple = "Add Apple Pay to checkout";
+    find(copy(apple), (node) => node.type === "frame").props.onPress();
+    pressRow(host, "Retry failed payment webhooks");
+    await flush();
+    assert.ok(find(copy(apple), (node) => node.type === "progressCircle"), "it's leaving");
+    await menu(apple, "Mark as unread");
+    await menu(apple, "Mark as read");
+    assert.deepEqual(order(), before.filter((name) => name !== apple));
+    // The one you're reading, marked unread and read again.
+    const ci = "Move CI to GitHub Actions";
+    find(copy(ci), (node) => node.type === "frame").props.onPress();
+    await flush();
+    assert.ok(copy(ci), "kept while you read it");
+    await menu(ci, "Mark as unread");
+    await menu(ci, "Mark as read");
+    assert.deepEqual(order(), before.filter((name) => name !== apple && name !== ci));
+    pressRow(host, "Retry failed payment webhooks");
+    await flush();
+    assert.ok(!copy(ci), "and leaving it doesn't bring it back");
+});
+
 test("a session you leave while something goes on in it shows no wheel", async (t) => {
     const start = Date.now();
     let clock = start;

@@ -173,7 +173,8 @@ the section still lists that server's sessions in their groups, but it can't cre
   ones, then ones with background work still running, then unread ones, each newest first, and hides while there are none. A session you open from it stays there,
   where it was, while you read it, so its row doesn't move from under the pointer. Once you open another session, it
   stays 5 more minutes, its title in italics and a wheel right of its time draining as the time runs out. Hover the
-  wheel to see how long is left, and click it to take the session out at once. Opening the session again starts its 5
+  wheel to see how long is left, and click it to take the session out at once. **Mark as read** in its menu takes it
+  out at once too, with no 5 minutes. Opening the session again starts its 5
   minutes over once you leave it again. A session that starts running again stays for that instead, with no wheel. The
   5 minutes aren't kept when the app or the plugin reloads. Its sessions' chevrons show
   their background work there, and only the subagents still running, waiting for your answer or with background work

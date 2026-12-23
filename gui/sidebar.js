@@ -1392,6 +1392,20 @@ function createSidebar(ctx, deps) {
     }
 
     /**
+     * Mark as read: the session leaves the Unread group at once, with no 5 minutes, even the one you're reading, unless
+     * something goes on in it (the user's choice, 2026-12-23). It lets go once the session is read: until then, the group
+     * keeps holding the session you're reading.
+     * @param {ServerActions} server @param {string} id
+     */
+    async function markRead(server, id) {
+        await server.markRead(id);
+        const key = sessionKey(server.key, id);
+        leaving.delete(key);
+        if (kept && kept.key === key) kept = undefined;
+        notify();
+    }
+
+    /**
      * A session's menu. Its copy in the Unread group jumps to its row in its group, where the others move it.
      * @param {ServerActions} server @param {SessionEntry} entry @param {boolean} inUnread @returns {MenuLine[]}
      */
@@ -1400,7 +1414,7 @@ function createSidebar(ctx, deps) {
         /** @type {MenuLine[]} */
         const lines = [
             server.unread(entry)
-                ? { title: "Mark as read", icon: "outline-eye", run: () => void server.markRead(id) }
+                ? { title: "Mark as read", icon: "outline-eye", run: () => void markRead(server, id) }
                 : { title: "Mark as unread", icon: "outline-eye-slash", run: () => server.markUnread(id) },
             { title: "Rename…", icon: "edit", run: () => void server.renameSession(id) },
             "separator",

@@ -49,8 +49,11 @@ With Show Unread on (the `showUnread` pref, off by default), each server's tree 
 - **Then 5 more minutes** (2026-12-23, the user's choices): once you open another session, the one you read stays
   `GRACE`, 5 minutes, at its place, while nothing goes on in it (`leaving` in `gui/sidebar.js`). Opening it again
   starts that over when you leave it again. A session running or with background work stays for that, with no wheel.
-  **Mark as read** from the menu still takes a session out at once, as the user chose: only leaving one starts the 5
-  minutes. They're kept in memory only: a reload of the plugin forgets them, which the user accepted.
+  **Mark as read** from the menu takes a session out at once, as the user chose: only leaving one starts the 5
+  minutes. That goes for a leaving session and the one you're reading too (`markRead` in `gui/sidebar.js`): at first
+  one marked unread and then read again stayed, kept or with its 5 minutes still running, and the user found that
+  wrong. It lets go once the session is read, as `rows()` keeps the session you're reading while it's in the group.
+  They're kept in memory only: a reload of the plugin forgets them, which the user accepted.
   - **The wheel:** right of the time, at the row's end, so it doesn't move as the `⋯` button takes the time's place on
     hover: the user found it jumpy left of the time, whose width varies. It's `ui.progressCircle` from 100 down to 0,
     redrawn each second by the `countdown` signal and the row's `rowVersions` entry, not by building the list again.
