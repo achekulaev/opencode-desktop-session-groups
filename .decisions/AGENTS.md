@@ -27,7 +27,7 @@ one way and not another. Read this index when a session starts, then only the de
 | [Sessions are dragged by a handle](drag-by-a-handle.md) | Changing a session's row or how it's dragged, a row can't be dragged, or Desktop has a new version |
 | [Row spacing lives in the rows](row-spacing-in-rows.md) | Changing the space between rows, or the list's height |
 | [Rows push the line no further than 600 points](line-push-limit.md) | Changing how far rows push the line under the list, or the list doesn't scroll |
-| [Rows don't slide to a new place](rows-dont-slide.md) | Animating a row moving to another place in the list, or using `layout` or `matched` |
+| [Rows move only inside a press](rows-move-inside-a-press.md) | Animating rows as they move, come or go in the list, or using `layout`, `matched`, `enter` or `exit` |
 | [Publishing to npm](publishing-to-npm.md) | Bumping the version, tagging or publishing |
 | [Install with @latest](install-with-latest.md) | Changing the install or update steps, or publishing a version that needs a newer Desktop |
 | [Updates from the section](plugin-updates.md) | Changing the ⋮ button's dot, Update Session groups, how updates are found, or the server part's `latest` |

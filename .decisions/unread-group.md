@@ -81,3 +81,5 @@ With Show Unread on (the `showUnread` pref, off by default), each server's tree 
     preferred the colour.
   - **Demo:** the `leaving` scene's sessions were left 1 and 3 minutes ago (`leaving` in `gui/scenes.js`), through
     `Applied` and `setLeaving`.
+  - **Its move animates** when you leave it by pressing another session's row: see
+    [Rows move only inside a press](rows-move-inside-a-press.md).

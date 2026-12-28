@@ -239,6 +239,11 @@ function createSidebar(ctx, deps) {
      * @type {{ key: string, rank: number } | undefined}
      */
     let kept;
+    /**
+     * The session a press in the list opens, until the app says it's open. The press moves the Unread group at once,
+     * so the list animates it: see `.decisions/rows-move-inside-a-press.md`. @type {string | undefined}
+     */
+    let opening;
     /** The Unread groups' sessions as they were last built, with their ranks, by session key. @type {Map<string, number>} */
     let lastUnread = new Map();
     /**
@@ -347,18 +352,26 @@ function createSidebar(ctx, deps) {
         });
     }
 
+    /**
+     * Moves the Unread group on to the session with this key as it opens. The session kept there while you read it
+     * stays a while once you leave it. Opening one that's leaving keeps it again, and its time starts over when you
+     * leave it again. Opening a session that was in the group keeps it there. It may already be read by now, so this
+     * looks at the group as it was last built.
+     * @param {string | undefined} key
+     */
+    function arrive(key) {
+        if (kept && kept.key !== key && grace() > 0) leaving.set(kept.key, Date.now());
+        if (key !== undefined) leaving.delete(key);
+        startCountdown();
+        const rank = key === undefined ? undefined : lastUnread.get(key);
+        kept = key !== undefined && rank !== undefined ? { key, rank } : undefined;
+    }
+
     world.CurrentChanged.Connect(() => {
         const current = world.current();
+        opening = undefined;
         reveal = current ? sessionKey(current.server, current.id) : undefined;
-        // The session kept in the Unread group while you read it stays a while once you leave it. Opening one that's
-        // leaving keeps it again, and its time starts over when you leave it again.
-        if (kept && kept.key !== reveal && grace() > 0) leaving.set(kept.key, Date.now());
-        if (reveal !== undefined) leaving.delete(reveal);
-        startCountdown();
-        // Opening a session that was in the Unread group keeps it there. It may already be read by now, so this looks at
-        // the group as it was last built.
-        const rank = reveal === undefined ? undefined : lastUnread.get(reveal);
-        kept = reveal !== undefined && rank !== undefined ? { key: reveal, rank } : undefined;
+        arrive(reveal);
         if (!current) return;
         // The current session is a subagent: find the subagents above it, to show it under its root session.
         const server = actions.forServer(current.server);
@@ -708,8 +721,11 @@ function createSidebar(ctx, deps) {
                 unread: !open && unreadList.some(({ entry }) => shownUnread(entry)),
             });
             if (!open) return;
-            for (const { entry, until } of unreadList) {
-                rows.push({ key: `r\n${sessionKey(server.key, entry.id)}`, height: ROW, kind: "session", server, entry, depth: 1, here, inUnread: true, until });
+            for (const { entry, rank, until } of unreadList) {
+                // A session you leave goes to the bottom under a key of its own, so the list takes out the row that
+                // goes and brings in the one that comes (the user's choice, 2026-12-28).
+                const key = `r\n${sessionKey(server.key, entry.id)}${rank === LEAVING_RANK ? "\nleft" : ""}`;
+                rows.push({ key, height: ROW, kind: "session", server, entry, depth: 1, here, inUnread: true, until });
                 pushSubagents(rows, entry.id, 2, true);
             }
         }
@@ -819,7 +835,7 @@ function createSidebar(ctx, deps) {
         for (const view of views) for (const { entry, rank } of view.unread) lastUnread.set(sessionKey(view.server.key, entry.id), rank);
         // The session you're reading keeps its place in the Unread group once it's read, until you open another.
         const current = world.current();
-        const reading = current ? sessionKey(current.server, current.id) : undefined;
+        const reading = opening !== undefined ? opening : current ? sessionKey(current.server, current.id) : undefined;
         const held = reading === undefined ? undefined : lastUnread.get(reading);
         if (reading !== undefined && held !== undefined) kept = { key: reading, rank: held };
         built = { version, rows: list, archived };
@@ -928,8 +944,17 @@ function createSidebar(ctx, deps) {
         return ui.frame(FRAME, Object.assign({ key: `${key}\nframe`, onHover }, props), children);
     }
 
-    /** A row's own box, with the space above it. @param {Row} row @returns {UiBoxProps} */
-    const slot = (row) => ({ key: row.key, w: "full", h: row.height + (row.top || 0), pt: row.top || 0 });
+    /**
+     * A row's own box, with the space above it. The Unread group's rows animate as a session you leave moves to the
+     * bottom (the user asked, 2026-12-28): see `.decisions/rows-move-inside-a-press.md`.
+     * @param {Row} row @returns {UiBoxProps}
+     */
+    const slot = (row) =>
+        Object.assign(
+            { key: row.key, w: "full", h: row.height + (row.top || 0), pt: row.top || 0 },
+            row.key.startsWith("r\n") ? { layout: true, matched: row.key.replace(/\nleft$/, ""), exit: "fade" } : {},
+            row.key.endsWith("\nleft") ? { enter: "fade slide-down" } : {},
+        );
 
     /** Indents the row by its depth. @param {Row} row @param {UiNode} node */
     const indent = (row, node) => ui.row(slot(row), { pl: (row.depth || 0) * INDENT }, [node]);
@@ -975,7 +1000,16 @@ function createSidebar(ctx, deps) {
                 {
                     label: entry.title,
                     help: hint,
-                    onPress: () => server.open(id),
+                    onPress: () => {
+                        // The press moves the Unread group at once, as folding a group does: the list animates only
+                        // what changes inside a press, not once the app says the session is open.
+                        if (!selected) {
+                            opening = sessionKey(server.key, id);
+                            arrive(opening);
+                            notify();
+                        }
+                        server.open(id);
+                    },
                     onContextMenu: (/** @type {UiEvent} */ event) => void openMenu(row.key, label, lines(event), pointAt(event)),
                 },
                 selected ? SELECTED : {},
