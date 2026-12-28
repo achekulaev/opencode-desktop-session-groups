@@ -538,16 +538,17 @@ function createSidebar(ctx, deps) {
             : searching
               ? known
               : known.filter((path) => !server.isGroupArchived(path));
-        // Each list of groups is in the order Sort groups by picked. By activity, only the sessions this view shows count,
-        // and a group where something runs, waits for an answer or has background work running counts as the most recent
-        // (the user's choice, 2026-12-28).
+        // Each list of groups is in the order Sort groups by picked, with the pinned ones first. By activity, only the
+        // sessions this view shows count, and a group where something runs, waits for an answer or has background work
+        // running counts as the most recent (the user's choices, 2026-12-28).
         const sort = actions.groupSort();
         /** @param {SessionEntry} entry */
         const active = (entry) => server.working(entry.id) || server.asking(entry.id) || server.background(entry.id);
+        const order = { rank, sort, active, pinned: server.isPinned };
         const tree = groups.buildTree(
             paths,
             sessions,
-            searching ? { prune: true, keep: (path) => groupMatches(groups.nameOf(path)), rank, sort, active } : { rank, sort, active },
+            searching ? Object.assign({ prune: true, keep: (/** @type {string} */ path) => groupMatches(groups.nameOf(path)) }, order) : order,
         );
 
         /** @param {string} key */
@@ -1186,9 +1187,15 @@ function createSidebar(ctx, deps) {
 
     /** The plugin's open folder icon. The list's rows find the plugin's own icons only by a name with its id. */
     const folderOpen = `${ctx.id}:folder-open`;
+    /** A pinned group's folders, closed and open: the folder with a pin in its corner. */
+    const folderPinned = `${ctx.id}:folder-pinned`;
+    const folderOpenPinned = `${ctx.id}:folder-open-pinned`;
     const handleIcon = `${ctx.id}:drag-handle`;
     /** Unread grace period's clock: the app has none. Desktop 2.6.7 draws no icon on an item with a submenu, though. */
     const graceIcon = `${ctx.id}:clock`;
+    /** Pin group and Unpin group: the app has no pin. */
+    const pinIcon = `${ctx.id}:pin`;
+    const unpinIcon = `${ctx.id}:pin-slash`;
 
     /** A group's folder, open while it's expanded; on hover the expand chevron. @param {boolean} open @param {boolean} hot @param {IconName} [icon] */
     const toggle = (open, hot, icon) =>
@@ -1211,6 +1218,7 @@ function createSidebar(ctx, deps) {
         const name = busy
             ? sweep(node.name, Object.assign({}, NAME, { opacity: dim }), "text-chrome")
             : ui.text(node.name, NAME, { color: "text-chrome", opacity: dim });
+        const folder = node.pinned ? (row.open ? folderOpenPinned : folderPinned) : undefined;
         return indent(
             row,
             ui.dropZone({ key: `${row.key}\ndrop`, group: `sg\n${server.key}`, grow: 1, minW: 0, onDrop: dropInto(server, path) }, [
@@ -1230,7 +1238,7 @@ function createSidebar(ctx, deps) {
                             : {},
                     ),
                     compact([
-                        ui.box(SLOT, { opacity: dim }, [toggle(row.open, hot)]),
+                        ui.box(SLOT, { opacity: dim }, [toggle(row.open, hot, folder)]),
                         name,
                         ui.spacer(),
                         ...groupEnd(row, hot, menu, label),
@@ -1547,6 +1555,9 @@ function createSidebar(ctx, deps) {
             "separator",
             { title: "New subgroup…", icon: "folder-add-left", run: () => void server.newGroup(path) },
             { title: "Edit group…", icon: "edit", run: () => void server.editGroup(path) },
+            server.isPinned(path)
+                ? { title: "Unpin group", icon: unpinIcon, run: () => server.togglePinned(path) }
+                : { title: "Pin group", icon: pinIcon, run: () => server.togglePinned(path) },
             "separator",
             archived
                 ? { title: "Restore group", icon: "outline-undo", run: () => void server.restoreGroup(path) }
@@ -1555,9 +1566,10 @@ function createSidebar(ctx, deps) {
         ];
     }
 
-    /** A group's tooltip: its path, whether it's archived, and where its new sessions start. @param {ServerActions} server @param {string} path */
+    /** A group's tooltip: its path, whether it's pinned or archived, and where its new sessions start. @param {ServerActions} server @param {string} path */
     function groupHint(server, path) {
         const lines = [groups.displayPath(path)];
+        if (server.isPinned(path)) lines.push("Pinned");
         if (server.isGroupArchived(path)) lines.push("Archived");
         const folder = server.folderFor(path);
         if (folder) {

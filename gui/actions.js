@@ -251,6 +251,7 @@ function createServerActions(shared, server, prefs) {
                         const moved = (entry) => (groups.within(entry, path) ? groups.rebase(entry, path, target) : entry);
                         prefs.update((draft) => {
                             draft.collapsed = Array.from(new Set(draft.collapsed.map(moved)));
+                            draft.pinned = Array.from(new Set(draft.pinned.map(moved)));
                         });
                     }
                     await saveGroup(target, directory, context);
@@ -498,6 +499,7 @@ function createServerActions(shared, server, prefs) {
         }
         prefs.update((draft) => {
             draft.collapsed = draft.collapsed.filter((entry) => !groups.within(entry, path));
+            draft.pinned = draft.pinned.filter((entry) => !groups.within(entry, path));
         });
     }
 
@@ -599,6 +601,16 @@ function createServerActions(shared, server, prefs) {
                 const at = draft.collapsed.indexOf(key);
                 if (at >= 0) draft.collapsed.splice(at, 1);
                 else draft.collapsed.push(key);
+            });
+        },
+        /** The user pinned the group: it's listed before the groups next to it that aren't. @param {string} path */
+        isPinned: (path) => prefs.pinned().includes(path),
+        /** @param {string} path */
+        togglePinned(path) {
+            prefs.update((draft) => {
+                const at = draft.pinned.indexOf(path);
+                if (at >= 0) draft.pinned.splice(at, 1);
+                else draft.pinned.push(path);
             });
         },
     };

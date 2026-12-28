@@ -86,6 +86,7 @@ const { withAncestors, GROUP_SORTS } = require("./groups");
  * @property {DemoWorld} world
  * @property {string} current The session or subagent you're reading, which the sidebar highlights.
  * @property {string[]} [collapsed] Groups shown collapsed, by path, on every server that has them.
+ * @property {string[]} [pinned] Groups pinned, by path, on every server that has them: each list of groups shows them first.
  * @property {boolean} [ungroupedCollapsed] Collapses the Ungrouped section of every server.
  * @property {string[]} [collapsedServers] Server sections shown collapsed, by server name.
  * @property {string[]} [expanded] Sessions and subagents whose subagents show.
@@ -247,10 +248,11 @@ const scenes = [
     {
         id: "overview",
         title: "Overview",
-        description: "The Unread group, groups and subgroups, running, unread and waiting sessions, subagents: the README's screenshot",
+        description: "The Unread group, a pinned group, groups and subgroups, running, unread and waiting sessions, subagents: the README's screenshot",
         world,
         current: "Weekly dependency updates",
         collapsed: ["Acme Store/Mobile app", "Open source", "Research"],
+        pinned: ["Open source"],
         ungroupedCollapsed: true,
         expanded: ["Fix rounding in invoice totals"],
         showUnread: true,
@@ -412,6 +414,7 @@ function sceneProblems(scene) {
     for (const title of scene.expanded || [])
         if (!parents.has(title)) problems.push(`expanded: no session titled "${title}" has subagents or background jobs`);
     for (const path of scene.collapsed || []) if (!groups.has(path)) problems.push(`collapsed: there is no group ${path}`);
+    for (const path of scene.pinned || []) if (!groups.has(path)) problems.push(`pinned: there is no group ${path}`);
     for (const name of scene.collapsedServers || [])
         if (!names.has(name)) problems.push(`collapsedServers: no server is named "${name}"`);
     if (scene.groupSort !== undefined && !GROUP_SORTS.includes(scene.groupSort))

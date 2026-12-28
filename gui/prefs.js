@@ -1,5 +1,5 @@
-// The sidebar's own state, saved with the app: which groups are collapsed, which sessions the user marked unread, and
-// how the section looks. Every window shares one copy.
+// The sidebar's own state, saved with the app: which groups are collapsed or pinned, which sessions the user marked
+// unread, and how the section looks. Every window shares one copy.
 
 const { UNGROUPED, UNREAD, GROUP_SORTS } = require("./groups");
 
@@ -18,12 +18,14 @@ const GRACE_MINUTES = Object.freeze([15, 5, 1, 0]);
  * @property {string[]} collapsed Collapsed group paths, `UNGROUPED` for the Ungrouped section and `UNREAD` for the
  *   Unread group. The Archive view's keys have a prefix, so it keeps its own fold of the same tree.
  * @property {string[]} unread Sessions the user marked unread here. Opening one clears its mark.
+ * @property {string[]} pinned Pinned group paths: each list of groups shows them first.
  */
 
 /**
  * @typedef {object} PrefsValue
  * @property {string[]} collapsed The app's own server's collapsed group paths, `UNGROUPED` and `UNREAD`.
  * @property {string[]} unread Sessions of the app's own server the user marked unread here.
+ * @property {string[]} pinned The app's own server's pinned group paths.
  * @property {boolean} showArchived The Archive view is open instead of the active list.
  * @property {boolean} showUnread The active list starts each server's groups with the Unread group: the sessions that
  *   run, are unread or wait for an answer.
@@ -32,7 +34,8 @@ const GRACE_MINUTES = Object.freeze([15, 5, 1, 0]);
  * @property {boolean} syncAnimations Spinners, sweeps and pulses each move in step with the others of their kind.
  * @property {import("./groups").GroupSort} groupSort The order every list of groups is in, on every server: top-level
  *   groups and the subgroups in each group. By name A to Z unless the user picked another.
- * @property {Record<string, ServerPrefsValue>} servers Every other server's collapsed groups and unread marks, by key.
+ * @property {Record<string, ServerPrefsValue>} servers Every other server's collapsed groups, unread marks and pinned
+ *   groups, by key.
  * @property {string[]} collapsedServers Server sections shown collapsed, by key, while the section lists several.
  * @property {number} height The most the section's list takes, in points, before it scrolls.
  * @property {string} seenUpdate The newer version of the plugin the ⋮ menu showed last, by `updateKey`, so the ⋮ button's
@@ -45,6 +48,7 @@ const GRACE_MINUTES = Object.freeze([15, 5, 1, 0]);
 const initialPrefs = () => ({
     collapsed: [],
     unread: [],
+    pinned: [],
     showArchived: false,
     showUnread: false,
     unreadGrace: 5,
@@ -68,13 +72,14 @@ function normalize(value) {
     if (value.servers && typeof value.servers === "object")
         for (const key of Object.keys(value.servers)) {
             const entry = value.servers[key];
-            servers[key] = { collapsed: strings(entry && entry.collapsed), unread: strings(entry && entry.unread) };
+            servers[key] = { collapsed: strings(entry && entry.collapsed), unread: strings(entry && entry.unread), pinned: strings(entry && entry.pinned) };
         }
     const height = typeof value.height === "number" && isFinite(value.height) ? value.height : base.height;
     const pending = value.pendingUpdate;
     return {
         collapsed: strings(value.collapsed),
         unread: strings(value.unread),
+        pinned: strings(value.pinned),
         showArchived: value.showArchived === true,
         showUnread: value.showUnread === true,
         unreadGrace: GRACE_MINUTES.includes(value.unreadGrace) ? value.unreadGrace : base.unreadGrace,
@@ -148,11 +153,12 @@ function createMemoryPrefs(initial, notify) {
  * @typedef {object} ServerPrefs
  * @property {() => string[]} collapsed
  * @property {() => string[]} unread
+ * @property {() => string[]} pinned
  * @property {(mutate: (draft: ServerPrefsValue) => void) => void} update
  */
 
 /**
- * One server's collapsed groups and unread marks. The app's own server keeps them at the top level.
+ * One server's collapsed groups, unread marks and pinned groups. The app's own server keeps them at the top level.
  * @param {Prefs} prefs
  * @param {string} key
  * @param {boolean} builtin
@@ -163,6 +169,7 @@ function serverPrefs(prefs, key, builtin) {
         return {
             collapsed: () => prefs.get().collapsed,
             unread: () => prefs.get().unread,
+            pinned: () => prefs.get().pinned,
             update: (mutate) => prefs.update((draft) => mutate(draft)),
         };
     /** @type {string[]} */
@@ -176,11 +183,15 @@ function serverPrefs(prefs, key, builtin) {
             const entry = prefs.get().servers[key];
             return entry ? entry.unread : none;
         },
+        pinned: () => {
+            const entry = prefs.get().servers[key];
+            return entry ? entry.pinned : none;
+        },
         update: (mutate) =>
             prefs.update((draft) => {
-                const entry = draft.servers[key] || (draft.servers[key] = { collapsed: [], unread: [] });
+                const entry = draft.servers[key] || (draft.servers[key] = { collapsed: [], unread: [], pinned: [] });
                 mutate(entry);
-                if (entry.collapsed.length === 0 && entry.unread.length === 0) delete draft.servers[key];
+                if (entry.collapsed.length === 0 && entry.unread.length === 0 && entry.pinned.length === 0) delete draft.servers[key];
             }),
     };
 }

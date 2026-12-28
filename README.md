@@ -25,6 +25,9 @@ projects, and keep finished work out of that list without losing it.
   for your answer or working in the background on top, then the one whose sessions did something last, so the groups
   you use most stay near the top as you work. **Oldest activity** turns that around. Subgroups are sorted the same way
   in each group, groups with no sessions come last, and sessions inside a group keep their own order.
+- **Pinned groups on top.** **Pin group** in a group's `⋯` menu keeps it at the top of the list, under the Unread
+  group, whatever the sort, with a pin on its folder. Pinned groups are sorted among themselves, and a pinned subgroup
+  goes first in its own group.
 - **Status at a glance.** A spinner marks running sessions, and a dot marks sessions that finished since you last
   opened them, as in OpenCode's session list, with their titles bold. A session waiting for your answer to a question
   shows a question mark instead, with its title bold like an unread one. A session whose agent is done but whose
@@ -59,9 +62,9 @@ projects, and keep finished work out of that list without losing it.
   sessions in a group. They work from the terminal as well.
 - **Every server you connect.** When the app is connected to more than one server, such as a machine over SSH, each
   gets its own part of the list with its own groups. With just one, the list shows no server names.
-- **It remembers.** Collapsed groups, the order groups are sorted in, whether the Archive view is open, whether the
-  Unread group shows and its grace period, your unread marks and the height you drag the list to are kept across app
-  restarts. Which sessions show their subagents is forgotten when the app restarts.
+- **It remembers.** Collapsed and pinned groups, the order groups are sorted in, whether the Archive view is open,
+  whether the Unread group shows and its grace period, your unread marks and the height you drag the list to are kept
+  across app restarts. Which sessions show their subagents is forgotten when the app restarts.
 
 ## Requirements
 
@@ -151,6 +154,9 @@ the section still lists that server's sessions in their groups, but it can't cre
 - **New session:** pick **New session** in a group's `⋯` menu, or in Ungrouped's. It starts in the group's default
   folder, with the model of the session you're in, or of the session you used last. Ungrouped sessions start in
   your home folder.
+- **Pin a group:** **Pin group** in a group's `⋯` menu lists it before the groups next to it, and **Unpin group** puts
+  it back. A pinned group keeps its pin when you rename or archive it. Pins are kept in the app, for each server, so
+  another computer connected to the same server has its own.
 - **Group a session:** drag it onto a group by the `⠿` handle that shows beside its `⋯` button on hover, pick
   **Move to group…** in its `⋯` menu, click the group button in the session's header, or type `/group Work/Client` in
   the prompt. To take it out of its group, drag it onto Ungrouped, or pick **No group** in **Move to group…**.

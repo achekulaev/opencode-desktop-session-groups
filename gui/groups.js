@@ -40,6 +40,7 @@ const MAX_CONTEXT_LENGTH = 100000;
  * @property {number} count Sessions in this group and every subgroup under it.
  * @property {number} latest The newest activity (`updated`) of those sessions; 0 while it holds none.
  * @property {boolean} active One of those sessions goes on now, as `buildTree`'s `active` says.
+ * @property {boolean} pinned The user pinned it: it's listed before the groups next to it that aren't, whatever the sort.
  */
 
 /**
@@ -238,7 +239,7 @@ function writeGroup(metadata, group) {
  * @param {GroupSort | undefined} sort
  * @returns {(a: GroupNode, b: GroupNode) => number}
  */
-function groupOrder(sort) {
+function sortOrder(sort) {
     /** @param {GroupNode} a @param {GroupNode} b */
     const byName = (a, b) => compareNames(a.name, b.name);
     if (sort === "name-za") return (a, b) => byName(b, a);
@@ -252,13 +253,24 @@ function groupOrder(sort) {
 }
 
 /**
+ * How to order a list of sibling groups: the pinned ones first, then the rest, each as `sort` says.
+ * @param {GroupSort | undefined} sort
+ * @returns {(a: GroupNode, b: GroupNode) => number}
+ */
+function groupOrder(sort) {
+    const order = sortOrder(sort);
+    return (a, b) => Number(b.pinned) - Number(a.pinned) || order(a, b);
+}
+
+/**
  * Builds the group tree from the known group paths and the sessions to show. With `prune`, groups that hold no
  * session are dropped unless `keep` says otherwise, as while searching. Groups are listed as `sort` says, by name A to
- * Z unless it says otherwise; only the sessions given count for their activity, and `active` says which of them go on
- * now. Sessions sort by `rank`, lowest first, then by their last activity, newest first.
+ * Z unless it says otherwise, with the ones `pinned` says before the others in each list; only the sessions given
+ * count for their activity, and `active` says which of them go on now. Sessions sort by `rank`, lowest first, then by
+ * their last activity, newest first.
  * @param {Iterable<string>} groupPaths
  * @param {SessionEntry[]} sessions
- * @param {{ prune?: boolean, keep?: (path: string) => boolean, rank?: (session: SessionEntry) => number, sort?: GroupSort, active?: (session: SessionEntry) => boolean }} [options]
+ * @param {{ prune?: boolean, keep?: (path: string) => boolean, rank?: (session: SessionEntry) => number, sort?: GroupSort, active?: (session: SessionEntry) => boolean, pinned?: (path: string) => boolean }} [options]
  * @returns {{ roots: GroupNode[], ungrouped: SessionEntry[] }}
  */
 function buildTree(groupPaths, sessions, options) {
@@ -270,7 +282,16 @@ function buildTree(groupPaths, sessions, options) {
     for (const path of groupPaths) named.push(path);
     for (const session of sessions) if (session.group) named.push(session.group);
     for (const path of withAncestors(named))
-        nodes.set(path, { path, name: nameOf(path), groups: [], sessions: [], count: 0, latest: 0, active: false });
+        nodes.set(path, {
+            path,
+            name: nameOf(path),
+            groups: [],
+            sessions: [],
+            count: 0,
+            latest: 0,
+            active: false,
+            pinned: !!opts.pinned && opts.pinned(path),
+        });
 
     /** @type {GroupNode[]} */
     const roots = [];

@@ -127,6 +127,38 @@ test("buildTree counts a group where something goes on as the most recent, throu
     assert.deepEqual(listed("name-az", running), ["Busy", "Empty", "Middle", "Quiet"]);
 });
 
+test("buildTree lists pinned groups first in each list, whatever the sort, and orders them among themselves by it", () => {
+    const sessions = [
+        { id: "a", title: "A", directory: "/", updated: 100, group: "Busy" },
+        { id: "b", title: "B", directory: "/", updated: 50, group: "Middle" },
+        { id: "c", title: "C", directory: "/", updated: 1, group: "Quiet/Running" },
+        { id: "d", title: "D", directory: "/", updated: 30, group: "Quiet/Still" },
+    ];
+    const pins = new Set(["Middle", "Empty", "Quiet/Still"]);
+    /** @param {any} sort */
+    const listed = (sort) => groupLists(groups.buildTree(["Empty", "Zeta"], sessions, { sort, pinned: (path) => pins.has(path) }));
+    assert.deepEqual(listed("name-az"), { "": ["Empty", "Middle", "Busy", "Quiet", "Zeta"], Quiet: ["Still", "Running"] });
+    assert.deepEqual(listed("name-za"), { "": ["Middle", "Empty", "Zeta", "Quiet", "Busy"], Quiet: ["Still", "Running"] });
+    // By activity, a pinned group with no session is last among the pinned ones, and still above the others.
+    assert.deepEqual(listed("recent"), { "": ["Middle", "Empty", "Busy", "Quiet", "Zeta"], Quiet: ["Still", "Running"] });
+    assert.deepEqual(listed("oldest"), { "": ["Middle", "Empty", "Quiet", "Busy", "Zeta"], Quiet: ["Still", "Running"] });
+    // A pinned subgroup goes first in its group only: its parent stays where its own pin and the sort put it.
+    const tree = groups.buildTree(["Empty", "Zeta"], sessions, { pinned: (path) => pins.has(path) });
+    /** @param {any[]} nodes @returns {[string, boolean][]} */
+    const flags = (nodes) => nodes.flatMap((node) => [[node.path, node.pinned], ...flags(node.groups)]);
+    assert.deepEqual(flags(tree.roots), [
+        ["Empty", true],
+        ["Middle", true],
+        ["Busy", false],
+        ["Quiet", false],
+        ["Quiet/Still", true],
+        ["Quiet/Running", false],
+        ["Zeta", false],
+    ]);
+    // Without pins, nothing is pinned.
+    assert.ok(groups.buildTree(["Empty"], sessions).roots.every((node) => node.pinned === false));
+});
+
 test("restoreChanges brings back the group and its archived parents, but not their other subgroups", () => {
     const changes = groups.restoreChanges(new Set(["Work"]), ["Work/A", "Work/B", "Home"], "Work/A");
     assert.deepEqual(changes, { archive: ["Work/B"], restore: ["Work"] });

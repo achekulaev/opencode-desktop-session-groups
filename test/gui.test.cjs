@@ -2027,3 +2027,128 @@ test("the sort scene lists groups by Recent activity, subgroups too, with the em
     const order = groupOrder(host).map((path) => path.split("/").pop());
     assert.deepEqual(order, ["Research", "Acme Store", "Mobile app", "Checkout", "Open source", "Ideas", "Ungrouped"]);
 });
+
+/** The row of the group at `path`, as `groupOrder` names it. @param {any} host @param {string} path */
+const groupRowOf = (host, path) => host.section().rows.find((/** @type {any} */ row) => /^g\n[^\n]+\n/.test(row.props.key) && row.props.key.split("\n")[2] === path);
+
+/** The folder icon a group's row shows. @param {any} host @param {string} path */
+const folderOf = (host, path) => find(groupRowOf(host, path), (item) => item.type === "icon").content;
+
+/** Opens the group's menu with a right-click, picking the item titled `pick` from it, and gives its items. @param {any} host @param {any} menu @param {string} path @param {string} [pick] */
+async function groupMenuOf(host, menu, path, pick) {
+    menu.pick.path = undefined;
+    menu.pick.title = pick;
+    await find(groupRowOf(host, path), (item) => item.type === "frame").props.onContextMenu({ x: 0, y: 0 });
+    await flush();
+    return menu.opened().items;
+}
+
+test("the overview scene pins Open source: it's first under the Unread group, its folder with a pin, and its tooltip says so", async () => {
+    const host = load({ demo: "overview" });
+    await flush();
+    assert.deepEqual(groupOrder(host), ["Unread", "Open source", "Acme Store", "Acme Store/Checkout", "Acme Store/Mobile app", "Research", "Ungrouped"]);
+    // Collapsed, it's the plugin's closed folder with a pin; the others keep the app's folder, or the plugin's open one.
+    assert.equal(folderOf(host, "Open source"), "session-groups:folder-pinned");
+    assert.equal(folderOf(host, "Research"), "folder");
+    assert.equal(folderOf(host, "Acme Store"), "session-groups:folder-open");
+    assert.match(find(groupRowOf(host, "Open source"), (item) => item.type === "frame").props.help, /^Open source\nPinned\n/);
+    assert.doesNotMatch(find(groupRowOf(host, "Research"), (item) => item.type === "frame").props.help, /Pinned/);
+    // Open, its folder is open, with the pin still.
+    find(groupRowOf(host, "Open source"), (item) => item.type === "frame").props.onPress();
+    assert.equal(folderOf(host, "Open source"), "session-groups:folder-open-pinned");
+});
+
+test("Pin group in a group's menu, after Edit group…, puts it first in its own list whatever the sort, and Unpin group takes it out", async () => {
+    const menu = menus();
+    const host = load({ demo: "overview", services: { Menu: menu.Menu } });
+    await flush();
+    let items = await groupMenuOf(host, menu, "Research");
+    assert.deepEqual(
+        items.map((/** @type {any} */ item) => item.title || item.kind),
+        ["New session", "separator", "New subgroup…", "Edit group…", "Pin group", "separator", "Archive group", "Delete group…"],
+    );
+    assert.equal(items[4].icon, "session-groups:pin");
+    await groupMenuOf(host, menu, "Research", "Pin group");
+    assert.equal(folderOf(host, "Research"), "session-groups:folder-pinned");
+    // Pinned groups are in the sort's order among themselves: by name, Open source and then Research.
+    assert.deepEqual(groupOrder(host), ["Unread", "Open source", "Research", "Acme Store", "Acme Store/Checkout", "Acme Store/Mobile app", "Ungrouped"]);
+    // A pinned subgroup goes first in its group, and its group stays where it was.
+    await groupMenuOf(host, menu, "Acme Store/Mobile app", "Pin group");
+    assert.deepEqual(groupOrder(host), ["Unread", "Open source", "Research", "Acme Store", "Acme Store/Mobile app", "Acme Store/Checkout", "Ungrouped"]);
+    menu.pick.path = ["Sort groups by", "Name (Z–A)"];
+    await moreButton(host).props.onPress();
+    await flush();
+    assert.deepEqual(groupOrder(host), ["Unread", "Research", "Open source", "Acme Store", "Acme Store/Mobile app", "Acme Store/Checkout", "Ungrouped"]);
+    items = await groupMenuOf(host, menu, "Open source");
+    const unpin = items.find((/** @type {any} */ item) => item.title === "Unpin group");
+    assert.equal(unpin.icon, "session-groups:pin-slash");
+    assert.ok(!items.some((/** @type {any} */ item) => item.title === "Pin group"));
+    await groupMenuOf(host, menu, "Open source", "Unpin group");
+    assert.equal(folderOf(host, "Open source"), "folder");
+    assert.deepEqual(groupOrder(host), ["Unread", "Research", "Open source", "Acme Store", "Acme Store/Mobile app", "Acme Store/Checkout", "Ungrouped"]);
+    await groupMenuOf(host, menu, "Research", "Unpin group");
+    assert.deepEqual(groupOrder(host), ["Unread", "Research", "Open source", "Acme Store", "Acme Store/Mobile app", "Acme Store/Checkout", "Ungrouped"]);
+    menu.pick.path = ["Sort groups by", "Name (A–Z)"];
+    await moreButton(host).props.onPress();
+    await flush();
+    assert.deepEqual(groupOrder(host), ["Unread", "Acme Store", "Acme Store/Mobile app", "Acme Store/Checkout", "Open source", "Research", "Ungrouped"]);
+});
+
+/** Fills in the group dialog's name and presses its button. @param {any} host @param {string} name */
+async function submitGroupDialog(host, name) {
+    const dialog = () => host.dialogs[0].render(host.view);
+    find(dialog(), (item) => item.type === "field" && item.props.key === "name-field").props.editor.SetText(name);
+    await find(dialog(), (item) => item.props && item.props.key === "group-dialog-submit").props.onPress();
+    await flush();
+}
+
+test("a pinned group stays pinned when it's renamed, and its pin goes with it when it's deleted", async () => {
+    const menu = menus();
+    const host = load({ demo: "overview", services: { Menu: menu.Menu } });
+    await flush();
+    await groupMenuOf(host, menu, "Open source", "Edit group…");
+    await submitGroupDialog(host, "Libraries");
+    assert.equal(groupRowOf(host, "Open source"), undefined);
+    assert.equal(groupOrder(host)[1], "Libraries");
+    assert.equal(folderOf(host, "Libraries"), "session-groups:folder-pinned");
+    await groupMenuOf(host, menu, "Libraries", "Delete group…");
+    assert.equal(groupRowOf(host, "Libraries"), undefined);
+    // A new group by its name isn't pinned.
+    await find(host.section().root, (item) => item.props && item.props.key === "sg-new-group").props.onPress();
+    await flush();
+    await submitGroupDialog(host, "Libraries");
+    assert.equal(folderOf(host, "Libraries"), "session-groups:folder-open");
+    assert.deepEqual(groupOrder(host).slice(0, 5), ["Unread", "Acme Store", "Acme Store/Checkout", "Acme Store/Mobile app", "Libraries"]);
+});
+
+test("pins are saved for each server, and stay when the app opens again", async () => {
+    const server = liveServer();
+    // Saved before groups could be pinned: none is.
+    const store = storeWith({ collapsed: [], unread: [] });
+    const start = async () => {
+        const menu = menus();
+        const host = load({ services: Object.assign({ Menu: menu.Menu, Store: store.Store }, server.services) });
+        await flush();
+        return { host, menu };
+    };
+    let { host, menu } = await start();
+    assert.deepEqual(groupOrder(host), ["Empty", "Work", "Ungrouped"]);
+    await groupMenuOf(host, menu, "Work", "Pin group");
+    assert.deepEqual(groupOrder(host), ["Work", "Empty", "Ungrouped"]);
+    assert.deepEqual(store.saved().pinned, ["Work"]);
+    ({ host, menu } = await start());
+    assert.deepEqual(groupOrder(host), ["Work", "Empty", "Ungrouped"]);
+    assert.equal(folderOf(host, "Work"), "session-groups:folder-open-pinned");
+    assert.ok(!server.requests.some((request) => request.method === "PATCH"), "nothing on the server changes");
+
+    const { normalize, createMemoryPrefs, serverPrefs } = require("../gui/prefs.js");
+    assert.deepEqual(normalize({ servers: { remote: { collapsed: ["A"], unread: [] } } }).servers.remote.pinned, []);
+    // Another server's pins are its own, and its entry goes once it holds nothing.
+    const prefs = createMemoryPrefs(normalize({}), () => {});
+    const remote = serverPrefs(prefs, "remote", false);
+    remote.update((/** @type {any} */ draft) => draft.pinned.push("Work"));
+    assert.deepEqual(prefs.get().pinned, []);
+    assert.deepEqual(remote.pinned(), ["Work"]);
+    remote.update((/** @type {any} */ draft) => draft.pinned.splice(0, 1));
+    assert.ok(!("remote" in prefs.get().servers));
+});

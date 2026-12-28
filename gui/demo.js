@@ -387,18 +387,20 @@ function createDemoWorld(ctx, sceneId, notify) {
         const specs = [scene.world].concat(scene.world.servers || []);
         const count = { value: 0 };
         const built = specs.map((spec, at) => createDemoServer(spec, at === 0 ? "demo" : `demo-${at}`, at === 0, scene, count, notify));
-        // Each server collapses the scene's groups it has.
-        /** @param {DemoServer} spec */
-        const collapsedOn = (spec) => {
+        // Each server collapses and pins the scene's groups it has.
+        /** @param {DemoServer} spec @param {string[] | undefined} wanted */
+        const groupsOn = (spec, wanted) => {
             const paths = groups.withAncestors(
                 spec.groups.map((group) => group.path).concat(spec.sessions.filter((session) => session.group).map((session) => /** @type {string} */ (session.group))),
             );
-            return (scene.collapsed || []).filter((path) => paths.has(path)).concat(scene.ungroupedCollapsed ? [UNGROUPED] : []);
+            return (wanted || []).filter((path) => paths.has(path));
         };
-        /** @type {Record<string, { collapsed: string[], unread: string[] }>} */
+        /** @param {DemoServer} spec */
+        const collapsedOn = (spec) => groupsOn(spec, scene.collapsed).concat(scene.ungroupedCollapsed ? [UNGROUPED] : []);
+        /** @type {Record<string, { collapsed: string[], unread: string[], pinned: string[] }>} */
         const others = {};
         built.slice(1).forEach(({ data }, at) => {
-            others[data.key] = { collapsed: collapsedOn(specs[at + 1]), unread: [] };
+            others[data.key] = { collapsed: collapsedOn(specs[at + 1]), unread: [], pinned: groupsOn(specs[at + 1], scene.pinned) };
         });
         shown = scene.id;
         servers = built.map((item) => item.data);
@@ -410,6 +412,7 @@ function createDemoWorld(ctx, sceneId, notify) {
         prefs.set(
             Object.assign(initialPrefs(), {
                 collapsed: collapsedOn(specs[0]),
+                pinned: groupsOn(specs[0], scene.pinned),
                 servers: others,
                 collapsedServers: built.filter(({ data }) => (scene.collapsedServers || []).includes(data.name())).map(({ data }) => data.key),
                 showArchived: scene.showArchived || false,

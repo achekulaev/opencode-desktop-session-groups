@@ -21,6 +21,7 @@ one way and not another. Read this index when a session starts, then only the de
 | [Archiving stops a session's work](archive-stops-work.md) | Changing what archiving a session or a group does, or `session.archived` handling |
 | [The Unread group and the ⋮ menu](unread-group.md) | Working on the Unread group, Show Unread, the toolbar's ⋮ menu, or how long a read session stays there |
 | [Sort groups by](group-sort.md) | Changing the order groups are listed in, Sort groups by, or ordering groups by hand, as PR #3 did |
+| [Pinned groups](pinned-groups.md) | Changing Pin group, how pinned groups are ordered or look, or where pins are saved |
 | [The session menu](session-menu.md) | Changing a session's menu, adding a menu item or command, or reading a modifier key as a menu opens |
 | [RoutedChanged's session has no serverId](routed-changed-has-no-server.md) | Using `Sessions.RoutedChanged`, the open session isn't highlighted, or Desktop has a new version |
 | [Sessions are dragged by a handle](drag-by-a-handle.md) | Changing a session's row or how it's dragged, a row can't be dragged, or Desktop has a new version |

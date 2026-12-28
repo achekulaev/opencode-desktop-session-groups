@@ -29,6 +29,8 @@ don't merge it, close it or comment on it. Don't bring its drag reordering back.
   - Groups with the same time are in name order.
 - **Groups only:** sessions in a group keep their order (`rank` in `serverView`, then newest first). The Unread group
   stays on top and Ungrouped at the bottom.
+- **Pinned groups first:** in each list, the pinned groups come before the others, each part in the order picked. See
+  [Pinned groups](pinned-groups.md).
 - **Live:** the list is built again whenever a session's activity or status changes, so groups move at once. Nothing
   holds the order while the pointer is over the list.
 - **Nothing on the server:** no paths, group membership or server data change, and the sort works without the plugin's
