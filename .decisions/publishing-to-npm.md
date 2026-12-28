@@ -35,3 +35,7 @@ The user publishes with a security key in the browser, never with a one-time pas
   which the section's **What's new** button opens. AGENTS.md, under Publishing, says how to write and publish them.
 - **What's published:** `files` in `package.json` lists `src` and `gui`, so `docs/`, `test/` and `.decisions/` stay
   out. The npm page can show the old README for a few minutes after publishing.
+- **Check it's out:** npm's `+ <name>@<version>` comes with "Your package is being processed and may take a few
+  minutes". For about a minute after it, `npm view` still gave the old `latest` and a 404 for the new version (0.12.0,
+  2026-12-28). That isn't a failed publish: run `npm view <name> dist-tags.latest --prefer-online` again until it
+  shows the new version.
