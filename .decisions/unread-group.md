@@ -75,7 +75,9 @@ With Show Unread on (the `showUnread` pref, off by default), each server's tree 
     exactly `icon-weak`, and its track a shade lighter than `border-base`, the nearest token. A ring with `size` 14
     draws about `size` plus its stroke across, so `size: 12, strokeWidth: 2` covers what the 14-point spinner does,
     13.5 points with a stroke of almost 2 (`WHEEL`).
-  - **Italics** (the user's experiment): a leaving session's title there is italic. `ui.text` has no italic, so it's
-    `ui.rich` with one italic segment.
+  - **Faded title** (2026-12-28, the user's choice): a leaving session's title there is `text-weaker`, the colour of
+    sessions over a week old (see [Title colours](title-colours.md)), only on its copy in the Unread group. It was
+    italic at first, as an experiment (`ui.rich` with one italic segment, as `ui.text` has no italic); the user
+    preferred the colour.
   - **Demo:** the `leaving` scene's sessions were left 1 and 3 minutes ago (`leaving` in `gui/scenes.js`), through
     `Applied` and `setLeaving`.

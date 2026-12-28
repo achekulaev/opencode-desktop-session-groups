@@ -1447,17 +1447,17 @@ test("a session read from the Unread group keeps its place while you read it, th
     const read = find({ children: unreadRows(host.section().rows) }, (item) => item.type === "text" && item.content === title);
     assert.equal(read.props.weight, "regular", "it's read");
     assert.ok(!wheel(), "no wheel while you read it");
-    /** Its title is in italics. */
-    const italic = () => {
-        const node = find(copy(), (item) => item.type === "rich");
-        return !!node && node.content.length === 1 && node.content[0].text === title && node.content[0].italic === true;
+    /** Its title is in the oldest sessions' colour. */
+    const faded = () => {
+        const node = find(copy(), (item) => item.type === "text" && item.content === title);
+        return !!node && node.props.color === "text-weaker";
     };
-    assert.ok(!italic());
+    assert.ok(!faded());
     pressRow(host, "Retry failed payment webhooks");
     await flush();
     // Newer than the unread sessions below it, it still goes below them.
     assert.deepEqual(order(), before.filter((name) => name !== title).concat(title), "it stays below the unread ones once you leave it");
-    assert.ok(italic(), "its title turns italic");
+    assert.ok(faded(), "its title fades");
     assert.equal(wheel().props.percentage, 100);
     assert.equal(button().props.hover, "surface-press", "the wheel shows it can be pressed");
     assert.equal(button().props.help, "Leaving Unread in 5m 00s.\nClick to dismiss it now.");

@@ -951,14 +951,14 @@ function createSidebar(ctx, deps) {
         /** Its menu, built as it opens, to see whether Option (Alt) is held. @param {UiEvent} [event] */
         const lines = (event) => sessionMenu(server, entry, row.inUnread === true, !!(event && event.alt));
         const label = "Session actions";
-        const color = selected || unread || asking ? "text-chrome" : recency(entry.updated, now).color;
-        // A session leaving the Unread group shows its title in italics (the user's experiment, 2026-12-23).
+        // A session leaving the Unread group has its title there in the oldest sessions' colour (the user's choice,
+        // 2026-12-28).
+        const color =
+            selected || unread || asking ? "text-chrome" : row.until !== undefined ? "text-weaker" : recency(entry.updated, now).color;
         const title =
             working || background
                 ? sweep(entry.title, Object.assign({}, TITLE, { opacity: dim }, background && unread ? { weight: "semibold" } : {}), "text-chrome")
-                : row.until !== undefined
-                  ? ui.rich([{ text: entry.title, italic: true }], TITLE, { color, opacity: dim })
-                  : ui.text(entry.title, TITLE, unread || asking ? { color, opacity: dim, weight: "semibold" } : { color, opacity: dim });
+                : ui.text(entry.title, TITLE, unread || asking ? { color, opacity: dim, weight: "semibold" } : { color, opacity: dim });
         const hint = [
             entry.title,
             entry.directory,
