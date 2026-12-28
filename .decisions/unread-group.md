@@ -65,8 +65,11 @@ With Show Unread on (the `showUnread` pref, off by default), each server's tree 
     sessions already leaving: None takes them out at once. With None nothing leaves late: a session goes as you leave
     it, as before the grace period. Its icon is the plugin's own `gui/icons/clock.svg`, as the app has no clock, but
     Desktop 2.6.7 draws no icon on an item with a submenu: see [Menu icons](menu-icons.md).
-  - **The wheel:** right of the time, at the row's end, so it doesn't move as the `⋯` button takes the time's place on
-    hover: the user found it jumpy left of the time, whose width varies. It's `ui.progressCircle` from 100 down to 0,
+  - **The wheel:** at the row's end, so it doesn't move as the `⋯` button shows left of it on hover: the user found it
+    jumpy left of the time, whose width varies. From 2026-12-28 (the user's choice) a leaving session shows no time
+    there, only the wheel, as the time confused them for a session already read. Its row's right padding is 2 points
+    less than other rows' (`pr` in `sessionRow`), so the wheel's 20-point box centres it on the 16-point spinners of
+    the rows around it, as the user asked. It's `ui.progressCircle` from 100 down to 0,
     redrawn each second by the `countdown` signal and the row's `rowVersions` entry, not by building the list again.
     No wheel while you read the session. Its tooltip, `Leaving Unread in 4m 05s.` then `Click to dismiss it now.`,
     updates while it shows. Pressing it takes the session out. Its 20-point round box takes `surface-press` on hover,

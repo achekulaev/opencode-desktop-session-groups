@@ -1013,6 +1013,9 @@ function createSidebar(ctx, deps) {
                     onContextMenu: (/** @type {UiEvent} */ event) => void openMenu(row.key, label, lines(event), pointAt(event)),
                 },
                 selected ? SELECTED : {},
+                // The wheel's 20-point box ends the row 2 points further right, so its centre lines up with the 16-point
+                // spinners' on the rows around it.
+                row.until !== undefined ? { pr: FRAME.pr - (WHEEL_BOX.w - SLOT.w) / 2 } : {},
             ),
             compact([
                 ui.box(SLOT, { opacity: dim }, [
@@ -1027,8 +1030,11 @@ function createSidebar(ctx, deps) {
                 hot && !row.inUnread && dragHandle(row, entry),
                 hot
                     ? menuButton(row.key, label, (event) => void openMenu(row.key, label, lines(event), menuAt(row.key)))
-                    : ui.text(age(entry.updated, now, App.Locale()), META, Object.assign(recency(entry.updated, now), { opacity: dim })),
-                // Right of the time, so it stays put as the menu button takes the time's place on hover.
+                    : // A session leaving the Unread group shows only its wheel there, not when it last did something (the
+                      // user's choice, 2026-12-28).
+                      row.until === undefined &&
+                      ui.text(age(entry.updated, now, App.Locale()), META, Object.assign(recency(entry.updated, now), { opacity: dim })),
+                // At the row's end, so it stays put as the menu button shows on hover.
                 row.until !== undefined && leavingWheel(server, entry, row.until),
             ]),
         );

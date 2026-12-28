@@ -1461,14 +1461,14 @@ test("a session read from the Unread group keeps its place while you read it, th
     assert.equal(wheel().props.percentage, 100);
     assert.equal(button().props.hover, "surface-press", "the wheel shows it can be pressed");
     assert.equal(button().props.help, "Leaving Unread in 5m 00s.\nClick to dismiss it now.");
-    // It sits right of the session's time, and stays put as the menu button takes the time's place on hover.
+    // It ends the row, right after the title as no time shows, and stays put as the menu button shows left of it on hover.
     /** What comes before the wheel in the row, and whether the wheel ends it. */
     const leftOf = () => {
         const parts = find(copy(), (item) => item.type === "frame").children;
         const at = parts.findIndex((item) => String(item.props.key).endsWith("\nleave"));
         return { node: parts[at - 1], last: at === parts.length - 1 };
     };
-    assert.deepEqual([leftOf().node.type, leftOf().node.content, leftOf().last], ["text", "12m", true]);
+    assert.deepEqual([leftOf().node.type, leftOf().node.content, leftOf().last], ["text", title, true]);
     find(copy(), (item) => item.type === "frame").props.onHover({ entered: true });
     assert.deepEqual([leftOf().node.type, leftOf().last], ["iconButton", true]);
     clock = start + 150000;
