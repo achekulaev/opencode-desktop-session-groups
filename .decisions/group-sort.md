@@ -3,8 +3,11 @@
 2026-12-28, Desktop 2.6.7. The user's choices.
 
 The user wants the groups they use most at the top of the list. [PR #3](https://github.com/achekulaev/opencode-desktop-session-groups/pull/3)
-(guapisolo) let you drag groups into your own order; the user chose a sort setting over that. Leave PR #3 open:
-don't merge it, close it or comment on it. Don't bring its drag reordering back.
+(guapisolo) let you drag groups into your own order; the user chose a sort setting over that. Don't merge or close
+PR #3 yourself, and don't bring its drag reordering back. On 2026-12-28, after 0.12.0, the user had a comment posted
+there: it points to Pin group and Sort groups by, says why there's no manual order (it leaves unclear how groups never
+dragged sort next to dragged ones, where new groups go, and what the order means under Recent activity), and asks its
+author to close it if that covers what they need.
 
 - **Where:** **Sort groups by** in the toolbar's ⋮ menu only, not in a group's ⋯ menu, in its own section after the
   Unread group's items and before Sync animations and Refresh (`sortItem` and `moreMenu` in `gui/sidebar.js`). It was
