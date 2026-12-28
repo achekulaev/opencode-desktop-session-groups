@@ -2,7 +2,7 @@
 // learns to show something new, show it here too. Every title is unique, across servers too, since scenes name
 // sessions by title. `npm run demo` and `npm run build` check the scenes in Node.
 
-const { withAncestors } = require("./groups");
+const { withAncestors, GROUP_SORTS } = require("./groups");
 
 /**
  * How long ago something last happened: "now", or minutes, hours, days or weeks, such as "5m" or "2w".
@@ -91,6 +91,8 @@ const { withAncestors } = require("./groups");
  * @property {string[]} [expanded] Sessions and subagents whose subagents show.
  * @property {boolean} [showArchived] The Archive view is open.
  * @property {boolean} [showUnread] The Unread group shows on top of each server's groups.
+ * @property {import("./groups").GroupSort} [groupSort] The order groups are listed in, as Sort groups by picks it. By
+ *     name A to Z unless it says otherwise.
  * @property {{ title: string, ago: Ago }[]} [leaving] Sessions you read and left `ago`, under 5m, which stay in the
  *     Unread group until 5 minutes after you left them, their wheels draining. They need to be read.
  * @property {string} [query] Typed into the search field.
@@ -316,6 +318,19 @@ const scenes = [
         ],
     },
     {
+        id: "sort",
+        title: "Sort groups by",
+        description: "Groups by recent activity, subgroups too: the group whose session ran last on top, and an empty group last",
+        world: Object.assign({}, world, {
+            groups: world.groups.concat([{ path: "Ideas" }]),
+            sessions: world.sessions.concat([{ title: "Summarize the vector database results", group: "Research", ago: "now", state: "running" }]),
+        }),
+        current: "Weekly dependency updates",
+        collapsed: ["Acme Store/Checkout", "Acme Store/Mobile app", "Open source", "Research"],
+        ungroupedCollapsed: true,
+        groupSort: "recent",
+    },
+    {
         id: "archive",
         title: "Archive",
         description: "The Archive view: archived sessions and an archived group in their group tree, with the way back",
@@ -399,6 +414,8 @@ function sceneProblems(scene) {
     for (const path of scene.collapsed || []) if (!groups.has(path)) problems.push(`collapsed: there is no group ${path}`);
     for (const name of scene.collapsedServers || [])
         if (!names.has(name)) problems.push(`collapsedServers: no server is named "${name}"`);
+    if (scene.groupSort !== undefined && !GROUP_SORTS.includes(scene.groupSort))
+        problems.push(`groupSort: "${scene.groupSort}" is not one of ${GROUP_SORTS.join(", ")}`);
     for (const { title, ago } of scene.leaving || []) {
         if (states.get(title) !== "read") problems.push(`leaving: no read session is titled "${title}"`);
         if (!/^(now|[1-4]m)$/.test(ago)) problems.push(`leaving: "${title}" was left ${ago} ago, not now or 1m to 4m`);

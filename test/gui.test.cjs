@@ -2020,3 +2020,10 @@ test("by Recent activity a group moves up as soon as a session in it does someth
     archiveButton(host).props.onPress();
     assert.ok(lines(host.section().rows).some((line) => line.startsWith("Old notes")));
 });
+
+test("the sort scene lists groups by Recent activity, subgroups too, with the empty group last", async () => {
+    const host = load({ demo: "sort" });
+    await flush();
+    const order = groupOrder(host).map((path) => path.split("/").pop());
+    assert.deepEqual(order, ["Research", "Acme Store", "Mobile app", "Checkout", "Open source", "Ideas", "Ungrouped"]);
+});

@@ -33,3 +33,5 @@ don't merge it, close it or comment on it. Don't bring its drag reordering back.
   holds the order while the pointer is over the list.
 - **Nothing on the server:** no paths, group membership or server data change, and the sort works without the plugin's
   server part. The `session_groups_list` agent tool's own `buildTree` in `src/groups.ts` keeps name order.
+- **Demo:** a scene's `groupSort` field, applied to prefs in `gui/demo.js` and checked by `sceneProblems`. The `sort`
+  scene lists groups by Recent activity, with an empty group and a session running in Research that only it has.
