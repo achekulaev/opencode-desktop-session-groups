@@ -15,6 +15,7 @@ const GRACE_MINUTES = Object.freeze([15, 5, 1, 0]);
 
 /**
  * @typedef {object} ServerPrefsValue
+ * @property {string[]} groupOrder Full paths in display order. Only paths with the same parent are compared.
  * @property {string[]} collapsed Collapsed group paths, `UNGROUPED` for the Ungrouped section and `UNREAD` for the
  *   Unread group. The Archive view's keys have a prefix, so it keeps its own fold of the same tree.
  * @property {string[]} unread Sessions the user marked unread here. Opening one clears its mark.
@@ -22,6 +23,7 @@ const GRACE_MINUTES = Object.freeze([15, 5, 1, 0]);
 
 /**
  * @typedef {object} PrefsValue
+ * @property {string[]} groupOrder The app's own server's group order.
  * @property {string[]} collapsed The app's own server's collapsed group paths, `UNGROUPED` and `UNREAD`.
  * @property {string[]} unread Sessions of the app's own server the user marked unread here.
  * @property {boolean} showArchived The Archive view is open instead of the active list.
@@ -30,7 +32,7 @@ const GRACE_MINUTES = Object.freeze([15, 5, 1, 0]);
  * @property {number} unreadGrace How many minutes a session you read stays in the Unread group once you leave it, one
  *   of `GRACE_MINUTES`. 0 takes it out as you leave it.
  * @property {boolean} syncAnimations Spinners, sweeps and pulses each move in step with the others of their kind.
- * @property {Record<string, ServerPrefsValue>} servers Every other server's collapsed groups and unread marks, by key.
+ * @property {Record<string, ServerPrefsValue>} servers Every other server's preferences, by key.
  * @property {string[]} collapsedServers Server sections shown collapsed, by key, while the section lists several.
  * @property {number} height The most the section's list takes, in points, before it scrolls.
  * @property {string} seenUpdate The newer version of the plugin the ⋮ menu showed last, by `updateKey`, so the ⋮ button's
@@ -41,6 +43,7 @@ const GRACE_MINUTES = Object.freeze([15, 5, 1, 0]);
 
 /** @returns {PrefsValue} */
 const initialPrefs = () => ({
+    groupOrder: [],
     collapsed: [],
     unread: [],
     showArchived: false,
@@ -65,11 +68,16 @@ function normalize(value) {
     if (value.servers && typeof value.servers === "object")
         for (const key of Object.keys(value.servers)) {
             const entry = value.servers[key];
-            servers[key] = { collapsed: strings(entry && entry.collapsed), unread: strings(entry && entry.unread) };
+            servers[key] = {
+                groupOrder: strings(entry && entry.groupOrder),
+                collapsed: strings(entry && entry.collapsed),
+                unread: strings(entry && entry.unread),
+            };
         }
     const height = typeof value.height === "number" && isFinite(value.height) ? value.height : base.height;
     const pending = value.pendingUpdate;
     return {
+        groupOrder: strings(value.groupOrder),
         collapsed: strings(value.collapsed),
         unread: strings(value.unread),
         showArchived: value.showArchived === true,
@@ -142,13 +150,14 @@ function createMemoryPrefs(initial, notify) {
 
 /**
  * @typedef {object} ServerPrefs
+ * @property {() => string[]} groupOrder
  * @property {() => string[]} collapsed
  * @property {() => string[]} unread
  * @property {(mutate: (draft: ServerPrefsValue) => void) => void} update
  */
 
 /**
- * One server's collapsed groups and unread marks. The app's own server keeps them at the top level.
+ * The app's own server keeps its preferences at the top level.
  * @param {Prefs} prefs
  * @param {string} key
  * @param {boolean} builtin
@@ -157,6 +166,7 @@ function createMemoryPrefs(initial, notify) {
 function serverPrefs(prefs, key, builtin) {
     if (builtin)
         return {
+            groupOrder: () => prefs.get().groupOrder,
             collapsed: () => prefs.get().collapsed,
             unread: () => prefs.get().unread,
             update: (mutate) => prefs.update((draft) => mutate(draft)),
@@ -164,6 +174,10 @@ function serverPrefs(prefs, key, builtin) {
     /** @type {string[]} */
     const none = [];
     return {
+        groupOrder: () => {
+            const entry = prefs.get().servers[key];
+            return entry ? entry.groupOrder : none;
+        },
         collapsed: () => {
             const entry = prefs.get().servers[key];
             return entry ? entry.collapsed : none;
@@ -174,9 +188,9 @@ function serverPrefs(prefs, key, builtin) {
         },
         update: (mutate) =>
             prefs.update((draft) => {
-                const entry = draft.servers[key] || (draft.servers[key] = { collapsed: [], unread: [] });
+                const entry = draft.servers[key] || (draft.servers[key] = { groupOrder: [], collapsed: [], unread: [] });
                 mutate(entry);
-                if (entry.collapsed.length === 0 && entry.unread.length === 0) delete draft.servers[key];
+                if (!entry.groupOrder.length && !entry.collapsed.length && !entry.unread.length) delete draft.servers[key];
             }),
     };
 }

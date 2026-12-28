@@ -63,7 +63,8 @@ const COUNT = Object.freeze({ minW: 18, h: 18, px: 5, radius: 9, center: true, s
 /** A question mark or spinner in a count's place, in a box as tall as the count. */
 const COUNT_SLOT = Object.freeze({ w: COUNT.h, h: COUNT.h, center: true, shrink: false });
 const COUNT_TEXT = Object.freeze({ size: 11, lineHeight: 18, tabular: true, noWrap: true });
-const HANDLE = Object.freeze({ w: 16, h: 20, shrink: false, cursor: "grab", help: "Drag onto a group" });
+const HANDLE = Object.freeze({ w: 16, h: 20, shrink: false, cursor: "grab" });
+const GROUP_DRAG = "group:";
 const HANDLE_BOX = Object.freeze({ w: 16, h: 20, center: true });
 const DOT = Object.freeze({ w: 7, h: 7, radius: 3.5 });
 const IDLE = Object.freeze({ w: 6, h: 6, radius: 3, fill: "text-faint", opacity: 0.35 });
@@ -209,7 +210,7 @@ function createSidebar(ctx, deps) {
     let hovered;
     /** The row whose menu is open: it stays as hovered until the menu closes. @type {string | undefined} */
     let menuFor;
-    /** The row whose session is being dragged: it stays as hovered, so its handle stays under the drag. @type {string | undefined} */
+    /** The dragged row stays hovered so its handle stays under the drag. @type {string | undefined} */
     let draggedRow;
     /** @param {string} key */
     const isHot = (key) => key === hovered || key === menuFor || key === draggedRow;
@@ -534,11 +535,12 @@ function createSidebar(ctx, deps) {
             : searching
               ? known
               : known.filter((path) => !server.isGroupArchived(path));
-        const tree = groups.buildTree(
-            paths,
-            sessions,
-            searching ? { prune: true, keep: (path) => groupMatches(groups.nameOf(path)), rank } : { rank },
-        );
+        const tree = groups.buildTree(paths, sessions, {
+            order: server.groupOrder(),
+            prune: searching,
+            keep: (path) => groupMatches(groups.nameOf(path)),
+            rank,
+        });
 
         /** @param {string} key */
         const expanded = (key) => searching || !server.isCollapsed(viewKey(key));
@@ -630,14 +632,15 @@ function createSidebar(ctx, deps) {
             pushSubagents(rows, entry.id, depth + 1);
         }
 
-        /** @param {Row[]} rows @param {GroupNode} node @param {number} depth */
-        function pushGroup(rows, node, depth) {
+        /** @param {Row[]} rows @param {GroupNode} node @param {number} depth @param {number} siblings */
+        function pushGroup(rows, node, depth, siblings) {
             const open = expanded(node.path);
             // A collapsed group shows what runs or waits anywhere inside it. Open, its rows show their own.
             rows.push({
                 key: `g\n${server.key}\n${node.path}`,
                 height: ROW,
                 kind: "group",
+                canReorder: !searching && !archiveView && siblings > 1 && !server.isGroupArchived(node.path),
                 server,
                 node,
                 depth,
@@ -652,7 +655,7 @@ function createSidebar(ctx, deps) {
                 unread: !open && anyUnread(node),
             });
             if (!open) return;
-            for (const child of node.groups) pushGroup(rows, child, depth + 1);
+            for (const child of node.groups) pushGroup(rows, child, depth + 1, node.groups.length);
             for (const entry of node.sessions) pushSession(rows, entry, depth + 1);
         }
 
@@ -721,7 +724,7 @@ function createSidebar(ctx, deps) {
                     kind: "note",
                     text: "The plugin isn’t installed on this server, so its groups have no default folder or context.",
                 });
-            for (const node of tree.roots) pushGroup(rows, node, 0);
+            for (const node of tree.roots) pushGroup(rows, node, 0, tree.roots.length);
             if (!archiveView && !searching && tree.roots.length === 0)
                 rows.push({
                     key: `m\n${server.key}`,
@@ -769,7 +772,7 @@ function createSidebar(ctx, deps) {
                     kind: "note",
                     text: "The plugin isn’t installed on this server, so its groups have no default folder or context.",
                 });
-            for (const node of tree.roots) pushGroup(rows, node, 0);
+            for (const node of tree.roots) pushGroup(rows, node, 0, tree.roots.length);
             if (tree.ungrouped.length > 0 || (!archiveView && !searching)) pushUngrouped(rows);
         }
 
@@ -979,7 +982,7 @@ function createSidebar(ctx, deps) {
                 row.searching && ui.text(groups.basename(entry.directory), PROJECT, { opacity: dim }),
                 // The Unread group holds only copies, so a session is dragged from its group or Ungrouped (the user's
                 // choice, 2026-12-23).
-                hot && !row.inUnread && dragHandle(row, entry),
+                hot && !row.inUnread && dragHandle(row, entry.id, entry.title, "Drag onto a group"),
                 hot
                     ? menuButton(row.key, label, (event) => void openMenu(row.key, label, lines(event), menuAt(row.key)))
                     : ui.text(age(entry.updated, now, App.Locale()), META, Object.assign(recency(entry.updated, now), { opacity: dim })),
@@ -993,18 +996,19 @@ function createSidebar(ctx, deps) {
     }
 
     /**
-     * What a hovered session is dragged by, beside its ⋯ button. The row itself can't be the drag item: the app starts
+     * What a hovered row is dragged by, beside its ⋯ button. The row itself can't be the drag item: the app starts
      * no drag from a drag item with anything pressable in it, and a drag item passes no click through.
-     * @param {Row} row @param {SessionEntry} entry
+     * @param {Row} row @param {string} data @param {string} label @param {string} help
      */
-    function dragHandle(row, entry) {
+    function dragHandle(row, data, label, help) {
         return ui.dragItem(
             Object.assign(
                 {
                     key: `${row.key}\ndrag`,
                     group: `sg\n${row.server.key}`,
-                    data: entry.id,
-                    label: entry.title,
+                    data,
+                    label,
+                    help,
                     onDragStart: () => setDragged(row.key),
                     onDragEnd: () => {
                         if (draggedRow === row.key) setDragged(undefined);
@@ -1169,6 +1173,11 @@ function createSidebar(ctx, deps) {
             // The drop lets go of the dragged row: once the row has moved, its handle may not hear its drag end.
             setDragged(undefined);
             const id = event.data;
+            if (id && id.startsWith(GROUP_DRAG)) {
+                if (group && !query.trim() && !actions.showArchived())
+                    server.reorderGroup(id.slice(GROUP_DRAG.length), group, event.placement);
+                return;
+            }
             const entry = id ? server.data.index.get(id) : undefined;
             if (entry && entry.group !== group) void server.move(entry.id, group);
         };
@@ -1223,6 +1232,7 @@ function createSidebar(ctx, deps) {
                         ui.box(SLOT, { opacity: dim }, [toggle(row.open, hot)]),
                         name,
                         ui.spacer(),
+                        hot && row.canReorder && dragHandle(row, GROUP_DRAG + path, node.name, "Drag to reorder groups at this level"),
                         ...groupEnd(row, hot, menu, label),
                     ]),
                 ),

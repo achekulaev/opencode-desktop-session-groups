@@ -395,10 +395,10 @@ function createDemoWorld(ctx, sceneId, notify) {
             );
             return (scene.collapsed || []).filter((path) => paths.has(path)).concat(scene.ungroupedCollapsed ? [UNGROUPED] : []);
         };
-        /** @type {Record<string, { collapsed: string[], unread: string[] }>} */
+        /** @type {Record<string, import("./prefs").ServerPrefsValue>} */
         const others = {};
         built.slice(1).forEach(({ data }, at) => {
-            others[data.key] = { collapsed: collapsedOn(specs[at + 1]), unread: [] };
+            others[data.key] = { groupOrder: [], collapsed: collapsedOn(specs[at + 1]), unread: [] };
         });
         shown = scene.id;
         servers = built.map((item) => item.data);
@@ -409,6 +409,7 @@ function createDemoWorld(ctx, sceneId, notify) {
         }
         prefs.set(
             Object.assign(initialPrefs(), {
+                groupOrder: scene.groupOrder || [],
                 collapsed: collapsedOn(specs[0]),
                 servers: others,
                 collapsedServers: built.filter(({ data }) => (scene.collapsedServers || []).includes(data.name())).map(({ data }) => data.key),

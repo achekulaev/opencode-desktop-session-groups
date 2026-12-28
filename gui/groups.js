@@ -77,6 +77,16 @@ function parentOf(path) {
 /** @param {string} path */
 const nameOf = (path) => path.slice(path.lastIndexOf("/") + 1);
 
+/** Siblings without a saved position follow the ordered ones, in name order. @param {string[]} order */
+function byGroupOrder(order) {
+    /** @type {Map<string, number>} */
+    const positions = new Map();
+    order.forEach((path, i) => positions.set(path, i + 1));
+    const last = order.length + 1;
+    return (/** @type {string} */ a, /** @type {string} */ b) =>
+        (positions.get(a) || last) - (positions.get(b) || last) || compareNames(nameOf(a), nameOf(b));
+}
+
 /** @param {string | undefined} parent @param {string} name */
 const joinPath = (parent, name) => (parent ? `${parent}/${name}` : name);
 
@@ -225,7 +235,7 @@ function writeGroup(metadata, group) {
  * by their last activity, newest first.
  * @param {Iterable<string>} groupPaths
  * @param {SessionEntry[]} sessions
- * @param {{ prune?: boolean, keep?: (path: string) => boolean, rank?: (session: SessionEntry) => number }} [options]
+ * @param {{ order?: string[], prune?: boolean, keep?: (path: string) => boolean, rank?: (session: SessionEntry) => number }} [options]
  * @returns {{ roots: GroupNode[], ungrouped: SessionEntry[] }}
  */
 function buildTree(groupPaths, sessions, options) {
@@ -260,6 +270,7 @@ function buildTree(groupPaths, sessions, options) {
     for (const session of sessions) ranks.set(session.id, opts.rank ? opts.rank(session) : 0);
     /** @param {SessionEntry} a @param {SessionEntry} b */
     const byOrder = (a, b) => (ranks.get(a.id) || 0) - (ranks.get(b.id) || 0) || b.updated - a.updated;
+    const compareGroups = byGroupOrder(opts.order || []);
     /** @param {GroupNode[]} list @returns {GroupNode[]} */
     const finish = (list) => {
         for (const node of list) {
@@ -268,7 +279,7 @@ function buildTree(groupPaths, sessions, options) {
             node.sessions.sort(byOrder);
             node.count = node.sessions.length + node.groups.reduce((sum, child) => sum + child.count, 0);
         }
-        list.sort((a, b) => compareNames(a.name, b.name));
+        list.sort((a, b) => compareGroups(a.path, b.path));
         if (!opts.prune) return list;
         return list.filter((node) => node.count > 0 || (opts.keep && opts.keep(node.path)) || node.groups.length > 0);
     };
@@ -289,6 +300,7 @@ module.exports = {
     activityTime,
     newestFirst,
     compareNames,
+    byGroupOrder,
     normalizePath,
     parentOf,
     nameOf,

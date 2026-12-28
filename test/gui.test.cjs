@@ -327,6 +327,82 @@ test("the live sidebar loads sessions and groups, follows events and moves dropp
     assert.ok(!find(host.section().rows[1], (item) => item.type === "dragItem"));
 });
 
+/** @param {any} host @param {string} from @param {string} to @param {string} placement @param {string} [server] */
+function dragGroup(host, from, to, placement, server) {
+    /** @param {string} title */
+    const row = (title) => host.section().rows.find((item) => (!server || item.props.key.startsWith(`g\n${server}\n`)) && texts(item)[0] === title);
+    const hover = (entered) => find(row(from), (item) => item.type === "frame").props.onHover({ entered });
+    hover(true);
+    const handle = find(row(from), (item) => item.type === "dragItem");
+    assert.ok(handle, `drag handle for ${from}`);
+    assert.ok(!find(handle, (item) => item.props && item.props.onPress));
+    const { group, data } = handle.props;
+    handle.props.onDragStart({ group, data });
+    hover(false);
+    assert.ok(find(row(from), (item) => item.type === "dragItem"));
+    const zone = find(row(to), (item) => item.type === "dropZone");
+    assert.equal(zone.props.group, group);
+    zone.props.onDrop({ data, group, placement });
+    assert.ok(!find(row(from), (item) => item.type === "dragItem"));
+}
+
+test("dragging a group moves its subtree and persists the order without moving sessions", async () => {
+    const server = liveServer();
+    const store = storeWith({ collapsed: [], unread: [] });
+    const start = () => load({ services: { ...server.services, Store: store.Store } });
+    const host = start();
+    await flush();
+    const titles = (view) => view.section().rows.map((row) => texts(row)[0]);
+    const initial = ["Empty", "Work", "Fix the login bug", "Ungrouped", "Explore the code"];
+    assert.deepEqual(titles(host), initial);
+    dragGroup(host, "Work", "Empty", "before");
+    assert.deepEqual(titles(host), ["Work", "Fix the login bug", "Empty", "Ungrouped", "Explore the code"]);
+    const reopened = start();
+    await flush();
+    assert.deepEqual(titles(reopened), titles(host));
+    dragGroup(reopened, "Work", "Empty", "after");
+    assert.deepEqual(titles(reopened), initial);
+    assert.ok(!server.requests.some((r) => r.method === "PATCH"));
+});
+
+test("subgroups reorder only among siblings and follow their parent when it moves", async () => {
+    const host = load({ demo: "overview" });
+    await flush();
+    const order = () => host.section().rows.filter((row) => row.props.key.startsWith("g\n")).map((row) => texts(row)[0]);
+    const initial = order();
+    dragGroup(host, "Mobile app", "Research", "before");
+    dragGroup(host, "Research", "Ungrouped", "inside");
+    assert.deepEqual(order(), initial);
+    dragGroup(host, "Mobile app", "Checkout", "inside");
+    assert.ok(order().indexOf("Mobile app") < order().indexOf("Checkout"));
+    dragGroup(host, "Acme Store", "Research", "inside");
+    assert.deepEqual(order().slice(-3), ["Acme Store", "Mobile app", "Checkout"]);
+});
+
+test("a second server keeps its own order even when group names match", async () => {
+    const host = load({ demo: "servers" });
+    await flush();
+    const order = (server) => host.section().rows.filter((row) => row.props.key.startsWith(`g\n${server}\n`)).map((row) => texts(row)[0]);
+    const local = order("demo");
+    dragGroup(host, "Infra", "Acme Store", "before", "demo-1");
+    assert.deepEqual(order("demo-1"), ["Infra", "Acme Store"]);
+    assert.deepEqual(order("demo"), local);
+});
+
+test("search and the Archive view offer no group handles", async () => {
+    for (const demo of ["search", "archive"]) {
+        const host = load({ demo });
+        await flush();
+        const groups = () => host.section().rows.filter((row) => row.props.key.startsWith("g\n"));
+        assert.ok(groups().length);
+        for (const row of groups()) {
+            find(row, (item) => item.type === "frame").props.onHover({ entered: true });
+            const hot = groups().find((item) => item.props.key === row.props.key);
+            assert.ok(!find(hot, (item) => item.type === "dragItem"));
+        }
+    }
+});
+
 test("a session's subagents are listed newest first, by when they last did something", async () => {
     const now = Date.now();
     /** @param {string} id @param {string} title @param {number} created @param {number} idle */

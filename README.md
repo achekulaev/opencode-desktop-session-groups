@@ -20,6 +20,9 @@ projects, and keep finished work out of that list without losing it.
 
 - **Groups and subgroups.** Make as many as you like, nest them with `/`, and collapse the ones you're not working
   on. Drag a session onto a group by its `⠿` handle to move it.
+- **Order groups.** Hover a group and drag its `⠿` handle above or below another group at the same level under the
+  same parent. Its subgroups and sessions come with it. Desktop remembers the order for each server. Groups start
+  in name order; new groups follow the ones you've arranged. Clear the search and leave Archive view to reorder.
 - **Status at a glance.** A spinner marks running sessions, and a dot marks sessions that finished since you last
   opened them, as in OpenCode's session list, with their titles bold. A session waiting for your answer to a question
   shows a question mark instead, with its title bold like an unread one. A session whose agent is done but whose

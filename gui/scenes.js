@@ -85,6 +85,7 @@ const { withAncestors } = require("./groups");
  * @property {string} description
  * @property {DemoWorld} world
  * @property {string} current The session or subagent you're reading, which the sidebar highlights.
+ * @property {string[]} [groupOrder] The local server's manually ordered group paths.
  * @property {string[]} [collapsed] Groups shown collapsed, by path, on every server that has them.
  * @property {boolean} [ungroupedCollapsed] Collapses the Ungrouped section of every server.
  * @property {string[]} [collapsedServers] Server sections shown collapsed, by server name.
@@ -254,6 +255,16 @@ const scenes = [
         showUnread: true,
     },
     {
+        id: "group-order",
+        title: "Group order",
+        description: "Research first, and Mobile app above Checkout. Drag a group by its handle to move it among its siblings.",
+        world,
+        current: "Weekly dependency updates",
+        groupOrder: ["Research", "Acme Store", "Open source", "Acme Store/Mobile app", "Acme Store/Checkout"],
+        collapsed: ["Research", "Acme Store/Mobile app", "Acme Store/Checkout", "Open source"],
+        ungroupedCollapsed: true,
+    },
+    {
         id: "subagents",
         title: "Subagents",
         description: "Nested subagents, and the subagent you're reading under its collapsed session",
@@ -397,6 +408,7 @@ function sceneProblems(scene) {
     for (const title of scene.expanded || [])
         if (!parents.has(title)) problems.push(`expanded: no session titled "${title}" has subagents or background jobs`);
     for (const path of scene.collapsed || []) if (!groups.has(path)) problems.push(`collapsed: there is no group ${path}`);
+    for (const path of scene.groupOrder || []) if (!groups.has(path)) problems.push(`groupOrder: there is no group ${path}`);
     for (const name of scene.collapsedServers || [])
         if (!names.has(name)) problems.push(`collapsedServers: no server is named "${name}"`);
     for (const { title, ago } of scene.leaving || []) {

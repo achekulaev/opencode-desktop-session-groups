@@ -75,6 +75,27 @@ function createServerActions(shared, server, prefs) {
     /** The group, or a parent group, is archived. @param {string} path */
     const isGroupArchived = (path) => !!groups.archivedBy(settings.archived(), path);
 
+    /** @param {string} from @param {string} to @param {UiEvent["placement"]} placement */
+    function reorderGroup(from, to, placement) {
+        const parent = groups.parentOf(from);
+        if (from === to || groups.parentOf(to) !== parent || isGroupArchived(from) || isGroupArchived(to)) return;
+        const siblings = knownGroups()
+            .filter((path) => groups.parentOf(path) === parent)
+            .sort(groups.byGroupOrder(prefs.groupOrder()));
+        const start = siblings.indexOf(from);
+        const target = siblings.indexOf(to);
+        if (start < 0 || target < 0) return;
+        // A drop on the middle of a row takes its position without changing either group's parent.
+        const after = placement === "after" || (placement === "inside" && start < target);
+        siblings.splice(start, 1);
+        const at = siblings.indexOf(to) + (after ? 1 : 0);
+        if (at === start) return;
+        siblings.splice(at, 0, from);
+        prefs.update((draft) => {
+            draft.groupOrder = draft.groupOrder.filter((path) => groups.parentOf(path) !== parent).concat(siblings);
+        });
+    }
+
     const ready = () => Promise.all([index.ensure(), settings.ensure()]);
 
     /** Without the plugin's server part, the server keeps no groups: say so, and how to install it. */
@@ -251,6 +272,7 @@ function createServerActions(shared, server, prefs) {
                         const moved = (entry) => (groups.within(entry, path) ? groups.rebase(entry, path, target) : entry);
                         prefs.update((draft) => {
                             draft.collapsed = Array.from(new Set(draft.collapsed.map(moved)));
+                            draft.groupOrder = Array.from(new Set(draft.groupOrder.map(moved)));
                         });
                     }
                     await saveGroup(target, directory, context);
@@ -498,6 +520,7 @@ function createServerActions(shared, server, prefs) {
         }
         prefs.update((draft) => {
             draft.collapsed = draft.collapsed.filter((entry) => !groups.within(entry, path));
+            draft.groupOrder = draft.groupOrder.filter((entry) => !groups.within(entry, path));
         });
     }
 
@@ -542,6 +565,8 @@ function createServerActions(shared, server, prefs) {
         data: server,
         name: server.name,
         knownGroups,
+        groupOrder: prefs.groupOrder,
+        reorderGroup,
         isGroupArchived,
         folderFor,
         home: () => settings.home(),

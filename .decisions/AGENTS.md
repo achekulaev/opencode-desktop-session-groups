@@ -23,6 +23,7 @@ one way and not another. Read this index when a session starts, then only the de
 | [The session menu](session-menu.md) | Changing a session's menu, adding a menu item or command, or reading a modifier key as a menu opens |
 | [RoutedChanged's session has no serverId](routed-changed-has-no-server.md) | Using `Sessions.RoutedChanged`, the open session isn't highlighted, or Desktop has a new version |
 | [Sessions are dragged by a handle](drag-by-a-handle.md) | Changing a session's row or how it's dragged, a row can't be dragged, or Desktop has a new version |
+| [Group order](group-order.md) | Changing group sorting, drag targets or saved group paths |
 | [Row spacing lives in the rows](row-spacing-in-rows.md) | Changing the space between rows, or the list's height |
 | [Rows push the line no further than 600 points](line-push-limit.md) | Changing how far rows push the line under the list, or the list doesn't scroll |
 | [Publishing to npm](publishing-to-npm.md) | Bumping the version, tagging or publishing |
