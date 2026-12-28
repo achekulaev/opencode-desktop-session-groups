@@ -38,7 +38,19 @@ const MAX_CONTEXT_LENGTH = 100000;
  * @property {GroupNode[]} groups
  * @property {SessionEntry[]} sessions
  * @property {number} count Sessions in this group and every subgroup under it.
+ * @property {number} latest The newest activity (`updated`) of those sessions; 0 while it holds none.
+ * @property {boolean} active One of those sessions goes on now, as `buildTree`'s `active` says.
  */
+
+/**
+ * The order groups are listed in, each list of them on its own: by name, A to Z or Z to A, or by their latest session
+ * activity, the most recent first (`recent`) or the oldest first (`oldest`). By activity, a group where something goes
+ * on now counts as the most recent.
+ * @typedef {"name-az" | "name-za" | "recent" | "oldest"} GroupSort
+ */
+
+/** Every order groups can be listed in, as Sort groups by offers them. @type {readonly GroupSort[]} */
+const GROUP_SORTS = Object.freeze(/** @type {GroupSort[]} */ (["name-az", "name-za", "recent", "oldest"]));
 
 /** Finished since the user last looked at it, as the app decides it. @param {SessionEntry} entry */
 const isUnread = (entry) => entry.idle !== undefined && (entry.viewed === undefined || entry.idle > entry.viewed);
@@ -220,12 +232,33 @@ function writeGroup(metadata, group) {
 }
 
 /**
+ * How to order a list of sibling groups. By activity, groups where something goes on now come first under `recent`
+ * and last under `oldest`, then the rest by their latest activity. Groups that hold no session come after all of
+ * them, and groups with the same time, empty ones too, are in name order.
+ * @param {GroupSort | undefined} sort
+ * @returns {(a: GroupNode, b: GroupNode) => number}
+ */
+function groupOrder(sort) {
+    /** @param {GroupNode} a @param {GroupNode} b */
+    const byName = (a, b) => compareNames(a.name, b.name);
+    if (sort === "name-za") return (a, b) => byName(b, a);
+    if (sort !== "recent" && sort !== "oldest") return byName;
+    const sign = sort === "recent" ? 1 : -1;
+    return (a, b) =>
+        Number(a.count === 0) - Number(b.count === 0) ||
+        sign * (Number(b.active) - Number(a.active)) ||
+        sign * (b.latest - a.latest) ||
+        byName(a, b);
+}
+
+/**
  * Builds the group tree from the known group paths and the sessions to show. With `prune`, groups that hold no
- * session are dropped unless `keep` says otherwise, as while searching. Sessions sort by `rank`, lowest first, then
- * by their last activity, newest first.
+ * session are dropped unless `keep` says otherwise, as while searching. Groups are listed as `sort` says, by name A to
+ * Z unless it says otherwise; only the sessions given count for their activity, and `active` says which of them go on
+ * now. Sessions sort by `rank`, lowest first, then by their last activity, newest first.
  * @param {Iterable<string>} groupPaths
  * @param {SessionEntry[]} sessions
- * @param {{ prune?: boolean, keep?: (path: string) => boolean, rank?: (session: SessionEntry) => number }} [options]
+ * @param {{ prune?: boolean, keep?: (path: string) => boolean, rank?: (session: SessionEntry) => number, sort?: GroupSort, active?: (session: SessionEntry) => boolean }} [options]
  * @returns {{ roots: GroupNode[], ungrouped: SessionEntry[] }}
  */
 function buildTree(groupPaths, sessions, options) {
@@ -236,7 +269,8 @@ function buildTree(groupPaths, sessions, options) {
     const named = [];
     for (const path of groupPaths) named.push(path);
     for (const session of sessions) if (session.group) named.push(session.group);
-    for (const path of withAncestors(named)) nodes.set(path, { path, name: nameOf(path), groups: [], sessions: [], count: 0 });
+    for (const path of withAncestors(named))
+        nodes.set(path, { path, name: nameOf(path), groups: [], sessions: [], count: 0, latest: 0, active: false });
 
     /** @type {GroupNode[]} */
     const roots = [];
@@ -260,6 +294,7 @@ function buildTree(groupPaths, sessions, options) {
     for (const session of sessions) ranks.set(session.id, opts.rank ? opts.rank(session) : 0);
     /** @param {SessionEntry} a @param {SessionEntry} b */
     const byOrder = (a, b) => (ranks.get(a.id) || 0) - (ranks.get(b.id) || 0) || b.updated - a.updated;
+    const order = groupOrder(opts.sort);
     /** @param {GroupNode[]} list @returns {GroupNode[]} */
     const finish = (list) => {
         for (const node of list) {
@@ -267,8 +302,13 @@ function buildTree(groupPaths, sessions, options) {
             node.groups.splice(0, node.groups.length, ...kept);
             node.sessions.sort(byOrder);
             node.count = node.sessions.length + node.groups.reduce((sum, child) => sum + child.count, 0);
+            node.latest = node.groups.reduce(
+                (latest, child) => Math.max(latest, child.latest),
+                node.sessions.reduce((latest, entry) => Math.max(latest, entry.updated), 0),
+            );
+            node.active = node.groups.some((child) => child.active) || (!!opts.active && node.sessions.some(opts.active));
         }
-        list.sort((a, b) => compareNames(a.name, b.name));
+        list.sort(order);
         if (!opts.prune) return list;
         return list.filter((node) => node.count > 0 || (opts.keep && opts.keep(node.path)) || node.groups.length > 0);
     };
@@ -285,6 +325,7 @@ module.exports = {
     UNGROUPED,
     UNREAD,
     MAX_CONTEXT_LENGTH,
+    GROUP_SORTS,
     isUnread,
     activityTime,
     newestFirst,

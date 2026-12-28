@@ -1,7 +1,7 @@
 // The sidebar's own state, saved with the app: which groups are collapsed, which sessions the user marked unread, and
 // how the section looks. Every window shares one copy.
 
-const { UNGROUPED, UNREAD } = require("./groups");
+const { UNGROUPED, UNREAD, GROUP_SORTS } = require("./groups");
 
 /**
  * The section's height when the user hasn't dragged it yet, the least and most it takes, and the most rows push it
@@ -30,6 +30,8 @@ const GRACE_MINUTES = Object.freeze([15, 5, 1, 0]);
  * @property {number} unreadGrace How many minutes a session you read stays in the Unread group once you leave it, one
  *   of `GRACE_MINUTES`. 0 takes it out as you leave it.
  * @property {boolean} syncAnimations Spinners, sweeps and pulses each move in step with the others of their kind.
+ * @property {import("./groups").GroupSort} groupSort The order every list of groups is in, on every server: top-level
+ *   groups and the subgroups in each group. By name A to Z unless the user picked another.
  * @property {Record<string, ServerPrefsValue>} servers Every other server's collapsed groups and unread marks, by key.
  * @property {string[]} collapsedServers Server sections shown collapsed, by key, while the section lists several.
  * @property {number} height The most the section's list takes, in points, before it scrolls.
@@ -47,6 +49,7 @@ const initialPrefs = () => ({
     showUnread: false,
     unreadGrace: 5,
     syncAnimations: false,
+    groupSort: /** @type {import("./groups").GroupSort} */ ("name-az"),
     servers: {},
     collapsedServers: [],
     height: HEIGHT.initial,
@@ -76,6 +79,7 @@ function normalize(value) {
         showUnread: value.showUnread === true,
         unreadGrace: GRACE_MINUTES.includes(value.unreadGrace) ? value.unreadGrace : base.unreadGrace,
         syncAnimations: value.syncAnimations === true,
+        groupSort: GROUP_SORTS.includes(value.groupSort) ? value.groupSort : base.groupSort,
         servers,
         collapsedServers: strings(value.collapsedServers),
         height: Math.min(HEIGHT.max, Math.max(HEIGHT.min, Math.round(height))),

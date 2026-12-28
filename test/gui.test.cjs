@@ -1044,7 +1044,7 @@ test("the toolbar's ⋮ button opens a menu with Refresh, in place of the Refres
     assert.equal(opened.anchorKey, "sg-more");
     assert.deepEqual(
         items.map((/** @type {any} */ item) => item.title || item.kind),
-        ["Show Unread", "separator", "Sync animations", "Refresh"],
+        ["Show Unread", "separator", "Sort groups by", "separator", "Sync animations", "Refresh"],
     );
     assert.equal(items[0].icon, "notifications");
     assert.ok(!("checked" in items[0]), "no tick");
@@ -1053,14 +1053,14 @@ test("the toolbar's ⋮ button opens a menu with Refresh, in place of the Refres
     // While the Unread group shows, its grace period follows Hide Unread.
     assert.deepEqual(
         items.map((/** @type {any} */ item) => item.title || item.kind),
-        ["Hide Unread", "Unread grace period", "separator", "Sync animations", "Refresh"],
+        ["Hide Unread", "Unread grace period", "separator", "Sort groups by", "separator", "Sync animations", "Refresh"],
     );
     assert.equal(items[0].icon, "notifications");
     await open("Hide Unread");
     items = await open();
     assert.deepEqual(
         items.map((/** @type {any} */ item) => item.title || item.kind),
-        ["Show Unread", "separator", "Sync animations", "Refresh"],
+        ["Show Unread", "separator", "Sort groups by", "separator", "Sync animations", "Refresh"],
     );
 });
 
@@ -1697,18 +1697,25 @@ test("a waiting session's mark is a filled question mark, as big as the count in
 });
 
 /**
- * A menu service that records each menu it opens and picks the item titled `pick.title`.
- * @returns {{ Menu: any, pick: { title?: string }, opened: () => any }}
+ * A menu service that records each menu it opens and picks the item titled `pick.title`, or the one `pick.path` names
+ * through submenus, such as `["Sort groups by", "Recent activity"]`.
+ * @returns {{ Menu: any, pick: { title?: string, path?: string[] }, opened: () => any }}
  */
 function menus() {
     /** @type {any} */
     let last;
-    /** @type {{ title?: string }} */
+    /** @type {{ title?: string, path?: string[] }} */
     const pick = {};
     const Menu = {
         OpenAsync: async (/** @type {any} */ spec) => {
             last = spec;
-            const item = spec.items.find((/** @type {any} */ entry) => entry.title === pick.title);
+            let items = spec.items;
+            /** @type {any} */
+            let item;
+            for (const title of pick.path || [pick.title]) {
+                item = items.find((/** @type {any} */ entry) => entry.title === title);
+                items = item ? item.children || [] : [];
+            }
             return item ? item.id : null;
         },
     };
@@ -1761,7 +1768,7 @@ test("a new version of the plugin puts Update Session groups on top of the ⋮ m
     const items = await open();
     assert.deepEqual(
         items.map((/** @type {any} */ item) => item.title || item.kind),
-        ["Update Session groups", "separator", "Show Unread", "separator", "Sync animations", "Refresh"],
+        ["Update Session groups", "separator", "Show Unread", "separator", "Sort groups by", "separator", "Sync animations", "Refresh"],
     );
     assert.deepEqual([items[0].icon, items[0].detail], ["arrow-down-to-line", "0.11.0"]);
     // Seen, the dot goes, and stays gone for this version.
@@ -1890,4 +1897,126 @@ test("another server's menu offers its own update, which says where it went", as
     await button().props.onPress();
     await flush();
     assert.ok(!menu.opened().items.some((/** @type {any} */ item) => item.title === "Update Session groups"), "it's in");
+});
+
+/** The ⋮ menu's Sort groups by. @param {any} items */
+const sortItem = (items) => items.find((/** @type {any} */ item) => item.title === "Sort groups by");
+
+/** Its submenu as it showed: each order's title, and whether it's ticked. @param {any} items */
+const sortChoices = (items) => sortItem(items).children.map((/** @type {any} */ entry) => [entry.title, !!entry.checked]);
+
+/** The Unread group, the groups and Ungrouped, in the order the list shows them, by path. @param {any} host */
+const groupOrder = (host) =>
+    host
+        .section()
+        .rows.map((/** @type {any} */ row) => row.props.key)
+        .filter((/** @type {string} */ key) => /^(g\n[^\n]+\n|u\n[^\n]+$|r\n[^\n]+$)/.test(key))
+        .map((/** @type {string} */ key) => (key.startsWith("u\n") ? "Ungrouped" : key.startsWith("r\n") ? "Unread" : key.split("\n")[2]));
+
+test("Sort groups by in the ⋮ menu lists groups in the order picked, with a tick by it, which stays when the app opens again", async () => {
+    const server = liveServer();
+    /** @type {string[]} */
+    const rpcs = [];
+    const rpc = server.services.Server.RpcAsync;
+    server.services.Server.RpcAsync = async (/** @type {string} */ id, /** @type {string} */ method, /** @type {any} */ input) => {
+        rpcs.push(method);
+        return rpc(id, method, input);
+    };
+    // Saved before groups could be sorted: they're by name, A to Z.
+    const store = storeWith({ collapsed: [], unread: [] });
+    const start = async () => {
+        const menu = menus();
+        const host = load({ services: Object.assign({ Menu: menu.Menu, Store: store.Store }, server.services) });
+        await flush();
+        /** Opens the ⋮ menu, picking the item `path` names, and gives the menu's items. @param {string[]} path */
+        const open = async (...path) => {
+            menu.pick.path = path;
+            await moreButton(host).props.onPress();
+            await flush();
+            return menu.opened().items;
+        };
+        return { host, open };
+    };
+    let { host, open } = await start();
+    assert.deepEqual(groupOrder(host), ["Empty", "Work", "Ungrouped"]);
+    let items = await open();
+    const item = sortItem(items);
+    assert.equal(item.icon, "chevron-grabber-vertical");
+    // Desktop 2.6.7 draws no detail on an item with a submenu, so the title doesn't say which order is picked.
+    assert.ok(!("detail" in item));
+    assert.deepEqual(sortChoices(items), [
+        ["Name (A–Z)", true],
+        ["Name (Z–A)", false],
+        ["Recent activity", false],
+        ["Oldest activity", false],
+    ]);
+    await open("Sort groups by", "Name (Z–A)");
+    assert.deepEqual(groupOrder(host), ["Work", "Empty", "Ungrouped"]);
+    items = await open();
+    assert.deepEqual(sortChoices(items).filter(([, checked]) => checked), [["Name (Z–A)", true]]);
+    assert.equal(store.saved().groupSort, "name-za");
+    // The app opens again with the saved prefs.
+    ({ host, open } = await start());
+    assert.deepEqual(groupOrder(host), ["Work", "Empty", "Ungrouped"]);
+    assert.deepEqual(sortChoices(await open()).filter(([, checked]) => checked), [["Name (Z–A)", true]]);
+    // Nothing on the server changes: no session moves, and the plugin's server part is only read from.
+    assert.ok(!server.requests.some((request) => request.method === "PATCH"));
+    assert.deepEqual(Array.from(new Set(rpcs)), ["list"]);
+});
+
+test("the order groups are listed in is saved, by name A to Z unless picked otherwise", () => {
+    const { normalize } = require("../gui/prefs.js");
+    assert.equal(normalize({}).groupSort, "name-az");
+    assert.equal(normalize({ collapsed: [], unread: [] }).groupSort, "name-az");
+    for (const sort of ["name-za", "recent", "oldest"]) assert.equal(normalize({ groupSort: sort }).groupSort, sort);
+    assert.equal(normalize({ groupSort: "newest" }).groupSort, "name-az");
+});
+
+test("by Recent activity a group moves up as soon as a session in it does something, and stays above finished ones while it runs", async (t) => {
+    let clock = Date.now();
+    t.mock.method(Date, "now", () => clock);
+    const server = liveServer({
+        ses_3: {
+            id: "ses_3",
+            title: "Plan the offsite",
+            time: { created: clock - 90000, busy: clock - 80000, idle: clock - 70000, viewed: clock - 70000 },
+            metadata: { "session-groups": { group: "Home" } },
+            location: { directory: "/Users/me" },
+            tokens: { input: 10, output: 10 },
+        },
+        // The newest of all, but archived: the active list doesn't show it, so it doesn't count for Empty.
+        ses_4: {
+            id: "ses_4",
+            title: "Old notes",
+            time: { created: clock - 2000, busy: clock - 1500, idle: clock - 1000, viewed: clock - 1000, archived: clock - 500 },
+            metadata: { "session-groups": { group: "Empty" } },
+            location: { directory: "/Users/me" },
+            tokens: { input: 10, output: 10 },
+        },
+    });
+    const store = storeWith({ groupSort: "recent", showUnread: true });
+    const host = load({ services: Object.assign({ Store: store.Store }, server.services) });
+    await flush();
+    /** @param {string} type @param {string} id */
+    const fire = async (type, id) => {
+        clock += 1000;
+        server.events["session."].Fire({ type, data: { sessionID: id }, serverId: "local" });
+        await flush();
+    };
+    // Explore the code, in Ungrouped, is unread and newer than any group's session: Unread stays on top, and Ungrouped
+    // at the bottom.
+    assert.deepEqual(groupOrder(host), ["Unread", "Work", "Home", "Empty", "Ungrouped"]);
+    await fire("session.execution.started", "ses_3");
+    assert.deepEqual(groupOrder(host), ["Unread", "Home", "Work", "Empty", "Ungrouped"], "it moves up as it starts");
+    await fire("session.execution.started", "ses_1");
+    assert.deepEqual(groupOrder(host), ["Unread", "Work", "Home", "Empty", "Ungrouped"], "both run: the newest first");
+    await fire("session.execution.succeeded", "ses_1");
+    assert.deepEqual(groupOrder(host), ["Unread", "Home", "Work", "Empty", "Ungrouped"], "a running group stays above a finished one");
+    await fire("session.execution.succeeded", "ses_3");
+    assert.deepEqual(groupOrder(host), ["Unread", "Home", "Work", "Empty", "Ungrouped"], "then by when it finished");
+    await fire("session.execution.started", "ses_1");
+    assert.deepEqual(groupOrder(host), ["Unread", "Work", "Home", "Empty", "Ungrouped"]);
+    // Old notes is there, in the Archive view.
+    archiveButton(host).props.onPress();
+    assert.ok(lines(host.section().rows).some((line) => line.startsWith("Old notes")));
 });

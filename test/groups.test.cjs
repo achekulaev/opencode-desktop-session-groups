@@ -55,6 +55,78 @@ test("sorting names compares numbers as numbers and ignores case", () => {
     assert.deepEqual(["b", "Item 10", "item 9", "A"].sort(groups.compareNames), ["A", "b", "item 9", "Item 10"]);
 });
 
+/** Each list of groups' paths, by parent: the top level's under "", then each group's subgroups under its path. */
+function groupLists(/** @type {{ roots: any[] }} */ tree) {
+    /** @type {Record<string, string[]>} */
+    const lists = { "": tree.roots.map((node) => node.name) };
+    /** @param {any} node */
+    const visit = (node) => {
+        if (node.groups.length > 0) lists[node.path] = node.groups.map((/** @type {any} */ child) => child.name);
+        node.groups.forEach(visit);
+    };
+    tree.roots.forEach(visit);
+    return lists;
+}
+
+test("buildTree lists groups by name A to Z, by default, Z to A, or by their latest activity, subgroups included", () => {
+    /** @param {string} id @param {string | undefined} group @param {number} updated */
+    const session = (id, group, updated) => Object.assign({ id, title: id, directory: "/", updated }, group ? { group } : {});
+    const sessions = [
+        session("a", "Beta", 10),
+        session("b", "alpha/New", 30),
+        session("c", "alpha/Old", 50),
+        // Gamma and delta tie: they're in name order whichever way activity sorts.
+        session("d", "Gamma", 20),
+        session("e", "delta", 20),
+        session("f", undefined, 99),
+    ];
+    const paths = ["Empty", "Zeta", "alpha/Empty sub"];
+    /** @param {any} [sort] */
+    const listed = (sort) => groupLists(groups.buildTree(paths, sessions, sort ? { sort } : {}));
+    const byName = { "": ["alpha", "Beta", "delta", "Empty", "Gamma", "Zeta"], alpha: ["Empty sub", "New", "Old"] };
+    assert.deepEqual(listed(), byName);
+    assert.deepEqual(listed("name-az"), byName);
+    assert.deepEqual(listed("name-za"), { "": ["Zeta", "Gamma", "Empty", "delta", "Beta", "alpha"], alpha: ["Old", "New", "Empty sub"] });
+    // A group's activity is its newest session's, its subgroups' too. Groups with no session come last, in name order.
+    assert.deepEqual(listed("recent"), { "": ["alpha", "delta", "Gamma", "Beta", "Empty", "Zeta"], alpha: ["Old", "New", "Empty sub"] });
+    assert.deepEqual(listed("oldest"), { "": ["Beta", "delta", "Gamma", "alpha", "Empty", "Zeta"], alpha: ["New", "Old", "Empty sub"] });
+    const tree = groups.buildTree(paths, sessions, { sort: "recent" });
+    assert.deepEqual(
+        tree.roots.map((node) => [node.name, node.latest]),
+        [["alpha", 50], ["delta", 20], ["Gamma", 20], ["Beta", 10], ["Empty", 0], ["Zeta", 0]],
+    );
+    assert.deepEqual(
+        tree.ungrouped.map((entry) => entry.id),
+        ["f"],
+        "Ungrouped isn't a group: it keeps its sessions apart",
+    );
+    // Only the sessions given count: without alpha's, it holds none.
+    const without = sessions.filter((entry) => !entry.group || !entry.group.startsWith("alpha/"));
+    assert.deepEqual(groupLists(groups.buildTree(paths, without, { sort: "recent" }))[""], ["delta", "Gamma", "Beta", "alpha", "Empty", "Zeta"]);
+});
+
+test("buildTree counts a group where something goes on as the most recent, through its subgroups too", () => {
+    const sessions = [
+        { id: "old", title: "Old", directory: "/", updated: 1, group: "Quiet/Running" },
+        { id: "new", title: "New", directory: "/", updated: 100, group: "Busy" },
+        { id: "mid", title: "Mid", directory: "/", updated: 50, group: "Middle" },
+    ];
+    /** @param {any} sort @param {(entry: any) => boolean} [active] */
+    const listed = (sort, active) => groupLists(groups.buildTree(["Empty"], sessions, active ? { sort, active } : { sort }))[""];
+    assert.deepEqual(listed("recent"), ["Busy", "Middle", "Quiet", "Empty"]);
+    const running = (/** @type {any} */ entry) => entry.id === "old";
+    // Running, Quiet goes above groups with newer activity under Recent activity, and below them under Oldest activity,
+    // above the empty ones still.
+    assert.deepEqual(listed("recent", running), ["Quiet", "Busy", "Middle", "Empty"]);
+    assert.deepEqual(listed("oldest", running), ["Middle", "Busy", "Quiet", "Empty"]);
+    // Several groups that go on are ordered among themselves by their activity.
+    const two = (/** @type {any} */ entry) => entry.id === "old" || entry.id === "mid";
+    assert.deepEqual(listed("recent", two), ["Middle", "Quiet", "Busy", "Empty"]);
+    assert.deepEqual(listed("oldest", two), ["Busy", "Quiet", "Middle", "Empty"]);
+    // By name, it makes no difference.
+    assert.deepEqual(listed("name-az", running), ["Busy", "Empty", "Middle", "Quiet"]);
+});
+
 test("restoreChanges brings back the group and its archived parents, but not their other subgroups", () => {
     const changes = groups.restoreChanges(new Set(["Work"]), ["Work/A", "Work/B", "Home"], "Work/A");
     assert.deepEqual(changes, { archive: ["Work/B"], restore: ["Work"] });

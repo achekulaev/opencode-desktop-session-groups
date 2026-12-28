@@ -20,6 +20,11 @@ projects, and keep finished work out of that list without losing it.
 
 - **Groups and subgroups.** Make as many as you like, nest them with `/`, and collapse the ones you're not working
   on. Drag a session onto a group by its `⠿` handle to move it.
+- **Groups in the order you want.** **Sort groups by** in the section's ⋮ menu lists groups by **Name (A–Z)**, the
+  default, or **Name (Z–A)**, or by activity. **Recent activity** puts the groups where something is running, waiting
+  for your answer or working in the background on top, then the one whose sessions did something last, so the groups
+  you use most stay near the top as you work. **Oldest activity** turns that around. Subgroups are sorted the same way
+  in each group, groups with no sessions come last, and sessions inside a group keep their own order.
 - **Status at a glance.** A spinner marks running sessions, and a dot marks sessions that finished since you last
   opened them, as in OpenCode's session list, with their titles bold. A session waiting for your answer to a question
   shows a question mark instead, with its title bold like an unread one. A session whose agent is done but whose
@@ -54,9 +59,9 @@ projects, and keep finished work out of that list without losing it.
   sessions in a group. They work from the terminal as well.
 - **Every server you connect.** When the app is connected to more than one server, such as a machine over SSH, each
   gets its own part of the list with its own groups. With just one, the list shows no server names.
-- **It remembers.** Collapsed groups, whether the Archive view is open, whether the Unread group shows and its grace
-  period, your unread marks and the height you drag the list to are kept across app restarts. Which sessions show their subagents is
-  forgotten when the app restarts.
+- **It remembers.** Collapsed groups, the order groups are sorted in, whether the Archive view is open, whether the
+  Unread group shows and its grace period, your unread marks and the height you drag the list to are kept across app
+  restarts. Which sessions show their subagents is forgotten when the app restarts.
 
 ## Requirements
 

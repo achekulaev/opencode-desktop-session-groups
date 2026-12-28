@@ -15,7 +15,13 @@ own icons, and not the app's, such as `archive` or `trash`. Desktop 2.6.6 draws 
   end. The item itself draws no icon, not the app's (`settings-gear`) nor the plugin's (`clock`), and its title starts
   where the other items' icons do, so it doesn't line up with their titles. A probe in the ⋮ menu showed it: the
   plugin's `clock` drew on plain items, both as `clock` and as `session-groups:clock`. Unread grace period keeps its
-  icon (`graceIcon` in `gui/sidebar.js`) for when the app draws one. **If the app fixes it:** open ⋮ › Unread grace
-  period after a Desktop update. If the clock shows, note the version here.
+  icon (`graceIcon` in `gui/sidebar.js`) for when the app draws one, and so does **Sort groups by** (`SORT_ICON`).
+  **If the app fixes it:** open ⋮ › Unread grace period after a Desktop update. If the clock shows, note the version
+  here.
+- **No detail on a submenu's item** (2026-12-28, Desktop 2.6.7): `MenuEntry.detail` draws in grey at the end of a plain
+  item, as on Update Session groups, but not on an item with `children`. A screenshot of ⋮ › Sort groups by with
+  `detail: "Recent activity"` showed nothing between its title and its chevron, so `sortItem` gives none. **If the app
+  fixes it:** after a Desktop update, give `sortItem` `detail: SORT_TITLES[picked]` again and look at the menu. The user
+  wants the current sort there, in grey (see [Sort groups by](group-sort.md)).
 - **What to do:** give each menu item an icon, and check new ones in the app, as an icon the app can't find draws
   its default icon.

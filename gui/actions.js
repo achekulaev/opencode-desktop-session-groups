@@ -734,6 +734,14 @@ function createActions(world, services) {
                 draft.syncAnimations = !draft.syncAnimations;
             });
         },
+        /** The order every list of groups is in, on every server. */
+        groupSort: () => prefs.get().groupSort,
+        /** @param {import("./groups").GroupSort} sort One of `GROUP_SORTS`. */
+        setGroupSort(sort) {
+            prefs.update((draft) => {
+                draft.groupSort = sort;
+            });
+        },
     };
 }
 

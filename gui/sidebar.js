@@ -33,6 +33,10 @@ const MORE_KEY = "sg-more";
 const UNREAD_ICON = "notifications";
 /** Update Session groups, in the ⋮ menu and a server's menu. */
 const UPDATE_ICON = "arrow-down-to-line";
+/** Sort groups by, in the ⋮ menu: the app's ⌃⌄. Desktop 2.6.7 draws no icon on an item with a submenu, though. */
+const SORT_ICON = "chevron-grabber-vertical";
+/** What Sort groups by calls each order groups can be listed in. @type {Record<import("./groups").GroupSort, string>} */
+const SORT_TITLES = Object.freeze({ "name-az": "Name (A–Z)", "name-za": "Name (Z–A)", recent: "Recent activity", oldest: "Oldest activity" });
 /** Keys the Archive view folds its groups and servers with start with this, apart from the active list's. */
 const ARCHIVE_KEY = "\u0000archive";
 
@@ -534,10 +538,16 @@ function createSidebar(ctx, deps) {
             : searching
               ? known
               : known.filter((path) => !server.isGroupArchived(path));
+        // Each list of groups is in the order Sort groups by picked. By activity, only the sessions this view shows count,
+        // and a group where something runs, waits for an answer or has background work running counts as the most recent
+        // (the user's choice, 2026-12-28).
+        const sort = actions.groupSort();
+        /** @param {SessionEntry} entry */
+        const active = (entry) => server.working(entry.id) || server.asking(entry.id) || server.background(entry.id);
         const tree = groups.buildTree(
             paths,
             sessions,
-            searching ? { prune: true, keep: (path) => groupMatches(groups.nameOf(path)), rank } : { rank },
+            searching ? { prune: true, keep: (path) => groupMatches(groups.nameOf(path)), rank, sort, active } : { rank, sort, active },
         );
 
         /** @param {string} key */
@@ -1650,6 +1660,24 @@ function createSidebar(ctx, deps) {
     }
 
     /**
+     * The order every list of groups is in, with a tick by the one picked in its submenu. Desktop 2.6.7 draws no
+     * `detail` on an item with a submenu, so its title can't say which one that is.
+     * @returns {MenuItem}
+     */
+    function sortItem() {
+        const picked = actions.groupSort();
+        return {
+            title: "Sort groups by",
+            icon: SORT_ICON,
+            children: groups.GROUP_SORTS.map((sort) => ({
+                title: SORT_TITLES[sort],
+                checked: sort === picked,
+                run: () => actions.setGroupSort(sort),
+            })),
+        };
+    }
+
+    /**
      * Update Session groups, while a newer version of the plugin is out for the server; grayed out while it installs.
      * @param {ServerActions} server @returns {MenuItem | undefined}
      */
@@ -1663,7 +1691,7 @@ function createSidebar(ctx, deps) {
         );
     }
 
-    /** The toolbar's ⋮ menu, with Update Session groups on top while a newer version is out for the app's own server. @returns {MenuLine[]} */
+    /** The toolbar's ⋮ menu: the Unread group's items, Sort groups by, then Sync animations and Refresh, with Update Session groups on top while a newer version is out for the app's own server. @returns {MenuLine[]} */
     function moreMenu() {
         const own = actions.own();
         const update = own && updateItem(own);
@@ -1671,6 +1699,8 @@ function createSidebar(ctx, deps) {
         const lines = update ? [update, "separator"] : [];
         // The grace period shows only while the Unread group does (the user's choice, 2026-12-23).
         return lines.concat(actions.showUnread() ? [unreadToggle(), graceItem()] : [unreadToggle()], [
+            "separator",
+            sortItem(),
             "separator",
             {
                 title: "Sync animations",
