@@ -397,10 +397,10 @@ function createDemoWorld(ctx, sceneId, notify) {
         };
         /** @param {DemoServer} spec */
         const collapsedOn = (spec) => groupsOn(spec, scene.collapsed).concat(scene.ungroupedCollapsed ? [UNGROUPED] : []);
-        /** @type {Record<string, { collapsed: string[], unread: string[], pinned: string[] }>} */
+        /** @type {Record<string, { collapsed: string[], unread: string[], pinned: string[], arranged: string[] }>} */
         const others = {};
         built.slice(1).forEach(({ data }, at) => {
-            others[data.key] = { collapsed: collapsedOn(specs[at + 1]), unread: [], pinned: groupsOn(specs[at + 1], scene.pinned) };
+            others[data.key] = { collapsed: collapsedOn(specs[at + 1]), unread: [], pinned: groupsOn(specs[at + 1], scene.pinned), arranged: [] };
         });
         shown = scene.id;
         servers = built.map((item) => item.data);

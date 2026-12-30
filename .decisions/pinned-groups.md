@@ -10,7 +10,8 @@ The user wanted some groups on top whatever **Sort groups by** picks (see [Sort 
   picked (`groupOrder` over `sortOrder` in `gui/groups.js`, from `buildTree`'s `pinned` option into
   `GroupNode.pinned`). By activity, a pinned group with no session is last of the pinned ones, but above all the
   others. The Unread group stays above them and Ungrouped at the bottom. The order and the pin show in every view: the
-  active list, the Archive view and search results.
+  active list, the Archive view and search results. In a manual order, pinning moves a group the least it can, and a
+  group is dragged only among the pinned ones or the others: see [Manual group order](manual-group-order.md).
 - **Subgroups:** they can be pinned too, and go first in their own group only. Their parent stays where its own pin
   and the sort put it. The user chose this over pinning only top-level groups, and over showing a pinned subgroup a
   second time at the top of the list.

@@ -34,6 +34,9 @@ since 0.8.0, so the app changed. `npm test` couldn't tell, as the tests call `on
   off.
 - **Not in the Unread group** (2026-12-23, the user's choice): its rows are copies of sessions in their groups, so they
   show no handle. See [The Unread group](unread-group.md).
+- **Groups too, in a manual order** (2026-12-29): a group's row gets the same handle, carrying `group\n` and its path.
+  While one is dragged, the rows that can't take it set `disabled` on their drop zones, and the app draws no line
+  there. See [Manual group order](manual-group-order.md).
 
 **If the app fixes it:** in a newer version, try a probe `dragItem > frame(onPress)`. If it drags and a click still
 runs `onPress`, the whole row can be the drag item again, as up to 0.10.0, and the handle can go.

@@ -3,16 +3,18 @@
 2026-12-28, Desktop 2.6.7. The user's choices.
 
 The user wants the groups they use most at the top of the list. [PR #3](https://github.com/achekulaev/opencode-desktop-session-groups/pull/3)
-(guapisolo) let you drag groups into your own order; the user chose a sort setting over that. Don't merge or close
-PR #3 yourself, and don't bring its drag reordering back. On 2026-12-28, after 0.12.0, the user had a comment posted
-there: it points to Pin group and Sort groups by, says why there's no manual order (it leaves unclear how groups never
-dragged sort next to dragged ones, where new groups go, and what the order means under Recent activity), and asks its
-author to close it if that covers what they need.
+(guapisolo) let you drag groups into your own order; the user first chose a sort setting over that. Don't merge or
+close PR #3 yourself. On 2026-12-28, after 0.12.0, the user had a comment posted there: it points to Pin group and
+Sort groups by, says why there's no manual order (it leaves unclear how groups never dragged sort next to dragged
+ones, where new groups go, and what the order means under Recent activity), and asks its author to close it if that
+covers what they need. guapisolo asked for a manual order under Sort groups by instead, and on 2026-12-29 the user
+chose two that answer those questions: see [Manual group order](manual-group-order.md).
 
 - **Where:** **Sort groups by** in the toolbar's ⋮ menu only, not in a group's ⋯ menu, in its own section after the
   Unread group's items and before Sync animations and Refresh (`sortItem` and `moreMenu` in `gui/sidebar.js`). It was
   first on top of the menu; the user moved it. Its submenu: **Name (A–Z)**, **Name (Z–A)**, **Recent activity**,
-  **Oldest activity**, with an en dash, and the app's tick (`checked`) by the one picked (`SORT_TITLES`).
+  **Oldest activity**, with an en dash, then a line and **Manual (new on top)** and **Manual (new at bottom)**, with
+  the app's tick (`checked`) by the one picked (`SORT_TITLES`). A `separator` in a submenu draws, in Desktop 2.6.7.
 - **One setting:** the `groupSort` pref in `gui/prefs.js`, one of `GROUP_SORTS` in `gui/groups.js`, for every list of
   groups (the top level and the subgroups in each group) on every server. `name-az` by default, the order groups were
   always in, and prefs saved before it load as that. `groupSort` and `setGroupSort` in `gui/actions.js`.
@@ -35,7 +37,7 @@ author to close it if that covers what they need.
 - **Pinned groups first:** in each list, the pinned groups come before the others, each part in the order picked. See
   [Pinned groups](pinned-groups.md).
 - **Live:** the list is built again whenever a session's activity or status changes, so groups move at once. Nothing
-  holds the order while the pointer is over the list.
+  holds the order while the pointer is over the list. To keep groups still, pick a manual order.
 - **Nothing on the server:** no paths, group membership or server data change, and the sort works without the plugin's
   server part. The `session_groups_list` agent tool's own `buildTree` in `src/groups.ts` keeps name order.
 - **Demo:** a scene's `groupSort` field, applied to prefs in `gui/demo.js` and checked by `sceneProblems`. The `sort`

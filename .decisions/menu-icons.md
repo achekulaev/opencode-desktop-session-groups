@@ -17,7 +17,7 @@ own icons, and not the app's, such as `archive` or `trash`. Desktop 2.6.6 draws 
   plugin's `clock` drew on plain items, both as `clock` and as `session-groups:clock`. Unread grace period keeps its
   icon (`graceIcon` in `gui/sidebar.js`) for when the app draws one, and so does **Sort groups by** (`SORT_ICON`).
   **If the app fixes it:** open ⋮ › Unread grace period after a Desktop update. If the clock shows, note the version
-  here.
+  here. A `separator` among `children` draws as a line in the submenu (2026-12-29, Sort groups by).
 - **No detail on a submenu's item** (2026-12-28, Desktop 2.6.7): `MenuEntry.detail` draws in grey at the end of a plain
   item, as on Update Session groups, but not on an item with `children`. A screenshot of ⋮ › Sort groups by with
   `detail: "Recent activity"` showed nothing between its title and its chevron, so `sortItem` gives none. **If the app

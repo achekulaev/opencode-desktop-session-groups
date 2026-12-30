@@ -159,6 +159,81 @@ test("buildTree lists pinned groups first in each list, whatever the sort, and o
     assert.ok(groups.buildTree(["Empty"], sessions).roots.every((node) => node.pinned === false));
 });
 
+test("buildTree lists groups in a manual order as arranged, new ones at the top or the bottom in name order, pinned ones first", () => {
+    const sessions = [
+        { id: "a", title: "A", directory: "/", updated: 100, group: "Busy" },
+        { id: "b", title: "B", directory: "/", updated: 50, group: "Quiet/Running" },
+    ];
+    const paths = ["Empty", "Zeta", "New", "Fresh", "Quiet/Still"];
+    // Each list keeps its own order: only siblings' places among each other count, wherever they are in it.
+    const arranged = ["Quiet/Still", "Zeta", "Busy", "Quiet/Running", "Quiet", "Empty"];
+    /** @param {any} sort @param {Set<string>} [pins] */
+    const listed = (sort, pins) =>
+        groupLists(groups.buildTree(paths, sessions, { sort, arranged, pinned: (path) => !!pins && pins.has(path) }));
+    assert.deepEqual(listed("manual-top"), { "": ["Fresh", "New", "Zeta", "Busy", "Quiet", "Empty"], Quiet: ["Still", "Running"] });
+    assert.deepEqual(listed("manual-bottom"), { "": ["Zeta", "Busy", "Quiet", "Empty", "Fresh", "New"], Quiet: ["Still", "Running"] });
+    // Pinned ones first, each part in its order.
+    assert.deepEqual(listed("manual-top", new Set(["Empty", "Busy", "Quiet/Running"])), {
+        "": ["Busy", "Empty", "Fresh", "New", "Zeta", "Quiet"],
+        Quiet: ["Running", "Still"],
+    });
+    // Without an order, every group is new: in name order.
+    assert.deepEqual(groupLists(groups.buildTree(paths, sessions, { sort: "manual-bottom" }))[""], ["Busy", "Empty", "Fresh", "New", "Quiet", "Zeta"]);
+    assert.ok(groups.isManual("manual-top") && groups.isManual("manual-bottom") && !groups.isManual("recent"));
+    // Every group in the tree, each before its subgroups, as a manual order starts from what the list shows.
+    assert.deepEqual(groups.flatPaths(groups.buildTree(paths, sessions, { sort: "recent" }).roots), [
+        "Busy",
+        "Quiet",
+        "Quiet/Running",
+        "Quiet/Still",
+        "Empty",
+        "Fresh",
+        "New",
+        "Zeta",
+    ]);
+});
+
+test("a group dropped onto another goes above it, below it or in its place, and stays among the pinned ones or the others", () => {
+    const pins = new Set(["P1", "P2"]);
+    const pinned = (/** @type {string} */ path) => pins.has(path);
+    const list = ["P1", "P2", "A", "B", "C"];
+    assert.deepEqual(groups.moveGroup(list, "C", "A", "before", pinned), ["P1", "P2", "C", "A", "B"]);
+    assert.deepEqual(groups.moveGroup(list, "A", "B", "after", pinned), ["P1", "P2", "B", "A", "C"]);
+    // In its place: below it coming from above, above it coming from below.
+    assert.deepEqual(groups.moveGroup(list, "A", "C", "inside", pinned), ["P1", "P2", "B", "C", "A"]);
+    assert.deepEqual(groups.moveGroup(list, "C", "A", "inside", pinned), ["P1", "P2", "C", "A", "B"]);
+    // Onto Ungrouped, it goes last.
+    assert.deepEqual(groups.moveGroup(list, "A", undefined, "before", pinned), ["P1", "P2", "B", "C", "A"]);
+    // Pinned ones move among themselves.
+    assert.deepEqual(groups.moveGroup(list, "P2", "P1", "before", pinned), ["P2", "P1", "A", "B", "C"]);
+    // Dropped among the pinned ones, a group that isn't goes first of the others; a pinned one dropped among the others
+    // goes last of the pinned ones.
+    assert.deepEqual(groups.moveGroup(list, "C", "P1", "before", pinned), ["P1", "P2", "C", "A", "B"]);
+    assert.equal(groups.moveGroup(list, "P1", "C", "after", pinned)?.join(), ["P2", "P1", "A", "B", "C"].join());
+    // Nothing moves: onto itself, next to where it is, or with a group that isn't in the list.
+    assert.equal(groups.moveGroup(list, "A", "A", "before", pinned), undefined);
+    assert.equal(groups.moveGroup(list, "A", "B", "before", pinned), undefined);
+    assert.equal(groups.moveGroup(list, "B", "A", "after", pinned), undefined);
+    assert.equal(groups.moveGroup(list, "A", "Elsewhere", "before", pinned), undefined);
+    assert.equal(groups.moveGroup(list, "P2", "A", "before", pinned), undefined);
+    // The list goes back into the order, at its end: the other lists' places don't change.
+    assert.deepEqual(groups.withSiblings(["X/1", "B", "X/2", "A"], undefined, ["A", "B"]), ["X/1", "X/2", "A", "B"]);
+    assert.deepEqual(groups.withSiblings(["X/1", "B", "X/2", "A"], "X", ["X/2", "X/1"]), ["B", "A", "X/2", "X/1"]);
+});
+
+test("a group pinned in a manual order goes last among the pinned ones, and unpinned first among the others", () => {
+    const pins = new Set(["P1", "P2"]);
+    const pinned = (/** @type {string} */ path) => pins.has(path);
+    assert.deepEqual(groups.pinMove(["P1", "P2", "A", "B", "C"], "C", pinned), ["P1", "P2", "C", "A", "B"]);
+    assert.deepEqual(groups.pinMove(["P1", "P2", "A", "B", "C"], "P1", pinned), ["P2", "P1", "A", "B", "C"]);
+    assert.deepEqual(groups.pinMove(["P1", "P2", "A", "B", "C"], "P2", pinned), ["P1", "P2", "A", "B", "C"]);
+    // With nothing else pinned, it stays first.
+    assert.deepEqual(groups.pinMove(["A", "B", "C"], "B", () => false), ["B", "A", "C"]);
+    // In order, by its path's name, among the arranged and new ones, as the list shows them.
+    assert.deepEqual(groups.arrangeList(["C", "B", "A", "P2"], ["P2", "C", "A"], "manual-bottom", pinned), ["P2", "C", "A", "B"]);
+    assert.deepEqual(groups.arrangeList(["C", "B", "A", "P2"], ["P2", "C", "A"], "manual-top", pinned), ["P2", "B", "C", "A"]);
+});
+
 test("restoreChanges brings back the group and its archived parents, but not their other subgroups", () => {
     const changes = groups.restoreChanges(new Set(["Work"]), ["Work/A", "Work/B", "Home"], "Work/A");
     assert.deepEqual(changes, { archive: ["Work/B"], restore: ["Work"] });

@@ -1902,8 +1902,9 @@ test("another server's menu offers its own update, which says where it went", as
 /** The ⋮ menu's Sort groups by. @param {any} items */
 const sortItem = (items) => items.find((/** @type {any} */ item) => item.title === "Sort groups by");
 
-/** Its submenu as it showed: each order's title, and whether it's ticked. @param {any} items */
-const sortChoices = (items) => sortItem(items).children.map((/** @type {any} */ entry) => [entry.title, !!entry.checked]);
+/** Its submenu as it showed: each order's title, and whether it's ticked, or a separator. @param {any} items */
+const sortChoices = (items) =>
+    sortItem(items).children.map((/** @type {any} */ entry) => (entry.kind === "separator" ? "separator" : [entry.title, !!entry.checked]));
 
 /** The Unread group, the groups and Ungrouped, in the order the list shows them, by path. @param {any} host */
 const groupOrder = (host) =>
@@ -1949,16 +1950,19 @@ test("Sort groups by in the ⋮ menu lists groups in the order picked, with a ti
         ["Name (Z–A)", false],
         ["Recent activity", false],
         ["Oldest activity", false],
+        "separator",
+        ["Manual (new on top)", false],
+        ["Manual (new at bottom)", false],
     ]);
     await open("Sort groups by", "Name (Z–A)");
     assert.deepEqual(groupOrder(host), ["Work", "Empty", "Ungrouped"]);
     items = await open();
-    assert.deepEqual(sortChoices(items).filter(([, checked]) => checked), [["Name (Z–A)", true]]);
+    assert.deepEqual(sortChoices(items).filter((choice) => choice[1] === true), [["Name (Z–A)", true]]);
     assert.equal(store.saved().groupSort, "name-za");
     // The app opens again with the saved prefs.
     ({ host, open } = await start());
     assert.deepEqual(groupOrder(host), ["Work", "Empty", "Ungrouped"]);
-    assert.deepEqual(sortChoices(await open()).filter(([, checked]) => checked), [["Name (Z–A)", true]]);
+    assert.deepEqual(sortChoices(await open()).filter((choice) => choice[1] === true), [["Name (Z–A)", true]]);
     // Nothing on the server changes: no session moves, and the plugin's server part is only read from.
     assert.ok(!server.requests.some((request) => request.method === "PATCH"));
     assert.deepEqual(Array.from(new Set(rpcs)), ["list"]);
@@ -1968,8 +1972,11 @@ test("the order groups are listed in is saved, by name A to Z unless picked othe
     const { normalize } = require("../gui/prefs.js");
     assert.equal(normalize({}).groupSort, "name-az");
     assert.equal(normalize({ collapsed: [], unread: [] }).groupSort, "name-az");
-    for (const sort of ["name-za", "recent", "oldest"]) assert.equal(normalize({ groupSort: sort }).groupSort, sort);
+    for (const sort of ["name-za", "recent", "oldest", "manual-top", "manual-bottom"]) assert.equal(normalize({ groupSort: sort }).groupSort, sort);
     assert.equal(normalize({ groupSort: "newest" }).groupSort, "name-az");
+    // Saved before groups could be ordered by hand: there's no manual order yet, on any server.
+    assert.deepEqual(normalize({ servers: { remote: { collapsed: ["A"], unread: [] } } }).servers.remote.arranged, []);
+    assert.deepEqual(normalize({}).arranged, []);
 });
 
 test("by Recent activity a group moves up as soon as a session in it does something, and stays above finished ones while it runs", async (t) => {
@@ -2150,5 +2157,181 @@ test("pins are saved for each server, and stay when the app opens again", async 
     assert.deepEqual(prefs.get().pinned, []);
     assert.deepEqual(remote.pinned(), ["Work"]);
     remote.update((/** @type {any} */ draft) => draft.pinned.splice(0, 1));
+    assert.ok(!("remote" in prefs.get().servers));
+});
+
+/** Picks the order titled `title` in the ⋮ menu's Sort groups by. @param {any} host @param {any} menu @param {string} title */
+async function pickSort(host, menu, title) {
+    menu.pick.title = undefined;
+    menu.pick.path = ["Sort groups by", title];
+    await moreButton(host).props.onPress();
+    await flush();
+}
+
+/** The group's drag handle as hovering its row shows it, or undefined. @param {any} host @param {string} path */
+function groupHandle(host, path) {
+    const frame = () => find(groupRowOf(host, path), (item) => item.type === "frame");
+    frame().props.onHover({ entered: true });
+    const handle = find(groupRowOf(host, path), (item) => item.type === "dragItem");
+    frame().props.onHover({ entered: false });
+    return handle;
+}
+
+/**
+ * Drags the group at `from` by its handle onto the row of the group at `to`, or of Ungrouped, as the app reports it.
+ * @param {any} host @param {string} from @param {string} to @param {"before" | "inside" | "after"} placement
+ */
+async function dragGroup(host, from, to, placement) {
+    const frame = () => find(groupRowOf(host, from), (item) => item.type === "frame");
+    frame().props.onHover({ entered: true });
+    const handle = find(groupRowOf(host, from), (item) => item.type === "dragItem");
+    handle.props.onDragStart({ data: handle.props.data, group: handle.props.group });
+    frame().props.onHover({ entered: false });
+    const row =
+        to === "Ungrouped" ? host.section().rows.find((/** @type {any} */ item) => item.props.key.startsWith("u\n")) : groupRowOf(host, to);
+    const zone = find(row, (item) => item.type === "dropZone");
+    assert.equal(zone.props.group, handle.props.group);
+    assert.ok(!zone.props.disabled, `${to} takes ${from}`);
+    zone.props.onDrop({ data: handle.props.data, group: handle.props.group, placement });
+    await flush();
+}
+
+/**
+ * The groups and Ungrouped, as `groupOrder` names them, whose rows take the group at `path` while it's dragged.
+ * @param {any} host @param {string} path
+ */
+function takers(host, path) {
+    const frame = () => find(groupRowOf(host, path), (item) => item.type === "frame");
+    frame().props.onHover({ entered: true });
+    const handle = find(groupRowOf(host, path), (item) => item.type === "dragItem");
+    handle.props.onDragStart({ data: handle.props.data, group: handle.props.group });
+    frame().props.onHover({ entered: false });
+    const rows = host.section().rows.filter((/** @type {any} */ row) => /^(g\n[^\n]+\n|u\n[^\n]+$)/.test(row.props.key));
+    const taking = rows
+        .filter((/** @type {any} */ row) => !find(row, (item) => item.type === "dropZone").props.disabled)
+        .map((/** @type {any} */ row) => (row.props.key.startsWith("u\n") ? "Ungrouped" : row.props.key.split("\n")[2]));
+    handle.props.onDragEnd({ data: handle.props.data, group: handle.props.group, cancelled: true });
+    const after = host.section().rows.filter((/** @type {any} */ row) => /^(g\n[^\n]+\n|u\n[^\n]+$)/.test(row.props.key));
+    assert.ok(after.every((/** @type {any} */ row) => !find(row, (item) => item.type === "dropZone").props.disabled), "once it ends, every row takes drops");
+    return taking;
+}
+
+test("a manual order starts as the list shows the groups, and a group's handle drags it within its own list", async () => {
+    const menu = menus();
+    const host = load({ demo: "overview", services: { Menu: menu.Menu } });
+    await flush();
+    await pickSort(host, menu, "Name (Z–A)");
+    const shown = ["Unread", "Open source", "Research", "Acme Store", "Acme Store/Mobile app", "Acme Store/Checkout", "Ungrouped"];
+    assert.deepEqual(groupOrder(host), shown);
+    assert.equal(groupHandle(host, "Research"), undefined, "sorted by name or activity, groups have no handle");
+    await pickSort(host, menu, "Manual (new on top)");
+    assert.deepEqual(groupOrder(host), shown);
+    const handle = groupHandle(host, "Research");
+    assert.equal(handle.props.data, "group\nResearch");
+    assert.equal(handle.props.help, "Drag to reorder");
+    await dragGroup(host, "Research", "Acme Store", "after");
+    assert.deepEqual(groupOrder(host), ["Unread", "Open source", "Acme Store", "Acme Store/Mobile app", "Acme Store/Checkout", "Research", "Ungrouped"]);
+    // A subgroup moves in its own group.
+    await dragGroup(host, "Acme Store/Checkout", "Acme Store/Mobile app", "before");
+    const moved = ["Unread", "Open source", "Acme Store", "Acme Store/Checkout", "Acme Store/Mobile app", "Research", "Ungrouped"];
+    assert.deepEqual(groupOrder(host), moved);
+    // While a group is dragged, only the rows a drop moves it on take it: the groups in its own list that are pinned
+    // when it is, or not when it isn't, and Ungrouped for a top-level group that isn't pinned.
+    assert.deepEqual(takers(host, "Research"), ["Acme Store", "Research", "Ungrouped"]);
+    assert.deepEqual(takers(host, "Open source"), ["Open source"]);
+    assert.deepEqual(takers(host, "Acme Store/Checkout"), ["Acme Store/Checkout", "Acme Store/Mobile app"]);
+    // A session dragged is taken by every group, and Ungrouped.
+    const at = lines(host.section().rows).findIndex((line) => line.startsWith("Weekly dependency updates"));
+    find(host.section().rows[at], (item) => item.type === "frame").props.onHover({ entered: true });
+    const session = find(host.section().rows[at], (item) => item.type === "dragItem");
+    session.props.onDragStart({ data: session.props.data, group: session.props.group });
+    const zones = host.section().rows.map((/** @type {any} */ row) => find(row, (item) => item.type === "dropZone")).filter(Boolean);
+    assert.equal(zones.length, 6);
+    assert.ok(zones.every((/** @type {any} */ zone) => !zone.props.disabled));
+    session.props.onDragEnd({ data: session.props.data, group: session.props.group, cancelled: true });
+    // Onto Ungrouped, a group goes last.
+    await dragGroup(host, "Acme Store", "Ungrouped", "before");
+    assert.deepEqual(groupOrder(host), ["Unread", "Open source", "Research", "Acme Store", "Acme Store/Checkout", "Acme Store/Mobile app", "Ungrouped"]);
+    await dragGroup(host, "Research", "Ungrouped", "before");
+    assert.deepEqual(groupOrder(host), moved);
+    // Another sort, then a manual order again: the order made by hand comes back.
+    await pickSort(host, menu, "Name (Z–A)");
+    assert.deepEqual(groupOrder(host), shown);
+    await pickSort(host, menu, "Manual (new at bottom)");
+    assert.deepEqual(groupOrder(host), moved);
+    // The Archive view and search results show part of a list: no handles there.
+    archiveButton(host).props.onPress();
+    assert.ok(groupRowOf(host, "Acme Store"));
+    assert.equal(groupHandle(host, "Acme Store"), undefined);
+    archiveButton(host).props.onPress();
+    find(host.section().root, (item) => item.type === "field").props.editor.SetText("acme");
+    assert.equal(groupHandle(host, "Acme Store/Checkout"), undefined);
+});
+
+test("in a manual order new groups come at its top or bottom, and a group pinned or unpinned moves as little as it can", async () => {
+    const menu = menus();
+    const host = load({ demo: "overview", services: { Menu: menu.Menu } });
+    await flush();
+    await pickSort(host, menu, "Manual (new on top)");
+    const newGroup = async (/** @type {string} */ name) => {
+        await find(host.section().root, (item) => item.props && item.props.key === "sg-new-group").props.onPress();
+        await flush();
+        await submitGroupDialog(host, name);
+    };
+    const rest = ["Acme Store", "Acme Store/Checkout", "Acme Store/Mobile app", "Research"];
+    // New on top, under the pinned ones, the newest first: it keeps the place it was shown in.
+    await newGroup("Alpha");
+    assert.deepEqual(groupOrder(host), ["Unread", "Open source", "Alpha", ...rest, "Ungrouped"]);
+    await flush();
+    await newGroup("Beta");
+    assert.deepEqual(groupOrder(host), ["Unread", "Open source", "Beta", "Alpha", ...rest, "Ungrouped"]);
+    await flush();
+    await pickSort(host, menu, "Manual (new at bottom)");
+    await newGroup("Aardvark");
+    assert.deepEqual(groupOrder(host), ["Unread", "Open source", "Beta", "Alpha", ...rest, "Aardvark", "Ungrouped"]);
+    await flush();
+    // Pinned, a group goes last of the pinned ones; unpinned, first of the others.
+    await groupMenuOf(host, menu, "Research", "Pin group");
+    const pinned = ["Unread", "Open source", "Research", "Beta", "Alpha", "Acme Store", "Acme Store/Checkout", "Acme Store/Mobile app", "Aardvark", "Ungrouped"];
+    assert.deepEqual(groupOrder(host), pinned);
+    await groupMenuOf(host, menu, "Open source", "Unpin group");
+    assert.deepEqual(groupOrder(host), ["Unread", "Research", "Open source", ...pinned.slice(3)]);
+    // Renamed, a group keeps its place. Deleted, it loses it: a new one by its name is new.
+    await groupMenuOf(host, menu, "Beta", "Edit group…");
+    await submitGroupDialog(host, "Gamma");
+    assert.deepEqual(groupOrder(host).slice(0, 5), ["Unread", "Research", "Open source", "Gamma", "Alpha"]);
+    await groupMenuOf(host, menu, "Gamma", "Delete group…");
+    await newGroup("Gamma");
+    assert.deepEqual(groupOrder(host).slice(-3), ["Aardvark", "Gamma", "Ungrouped"]);
+});
+
+test("a manual order is saved for each server, and stays when the app opens again", async () => {
+    const server = liveServer();
+    const store = storeWith({ collapsed: [], unread: [] });
+    const start = async () => {
+        const menu = menus();
+        const host = load({ services: Object.assign({ Menu: menu.Menu, Store: store.Store }, server.services) });
+        await flush();
+        return { host, menu };
+    };
+    let { host, menu } = await start();
+    await pickSort(host, menu, "Manual (new on top)");
+    assert.deepEqual(groupOrder(host), ["Empty", "Work", "Ungrouped"]);
+    assert.deepEqual(store.saved().arranged, ["Empty", "Work"]);
+    await dragGroup(host, "Work", "Empty", "before");
+    assert.deepEqual(groupOrder(host), ["Work", "Empty", "Ungrouped"]);
+    assert.deepEqual(store.saved().arranged, ["Work", "Empty"]);
+    ({ host, menu } = await start());
+    assert.deepEqual(groupOrder(host), ["Work", "Empty", "Ungrouped"]);
+    assert.ok(!server.requests.some((request) => request.method === "PATCH"), "nothing on the server changes");
+
+    const { normalize, createMemoryPrefs, serverPrefs } = require("../gui/prefs.js");
+    // Another server's order is its own, and its entry goes once it holds nothing.
+    const prefs = createMemoryPrefs(normalize({}), () => {});
+    const remote = serverPrefs(prefs, "remote", false);
+    remote.update((/** @type {any} */ draft) => draft.arranged.push("Work"));
+    assert.deepEqual(prefs.get().arranged, []);
+    assert.deepEqual(remote.arranged(), ["Work"]);
+    remote.update((/** @type {any} */ draft) => draft.arranged.splice(0, 1));
     assert.ok(!("remote" in prefs.get().servers));
 });

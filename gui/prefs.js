@@ -1,5 +1,5 @@
-// The sidebar's own state, saved with the app: which groups are collapsed or pinned, which sessions the user marked
-// unread, and how the section looks. Every window shares one copy.
+// The sidebar's own state, saved with the app: which groups are collapsed or pinned, the order the user dragged them
+// into, which sessions the user marked unread, and how the section looks. Every window shares one copy.
 
 const { UNGROUPED, UNREAD, GROUP_SORTS } = require("./groups");
 
@@ -19,6 +19,8 @@ const GRACE_MINUTES = Object.freeze([15, 5, 1, 0]);
  *   Unread group. The Archive view's keys have a prefix, so it keeps its own fold of the same tree.
  * @property {string[]} unread Sessions the user marked unread here. Opening one clears its mark.
  * @property {string[]} pinned Pinned group paths: each list of groups shows them first.
+ * @property {string[]} arranged Group paths in the order the user dragged them into, for Sort groups by's manual
+ *   orders. Only siblings' places among each other count. Empty until a manual order is first picked.
  */
 
 /**
@@ -26,6 +28,7 @@ const GRACE_MINUTES = Object.freeze([15, 5, 1, 0]);
  * @property {string[]} collapsed The app's own server's collapsed group paths, `UNGROUPED` and `UNREAD`.
  * @property {string[]} unread Sessions of the app's own server the user marked unread here.
  * @property {string[]} pinned The app's own server's pinned group paths.
+ * @property {string[]} arranged The app's own server's manual order of groups.
  * @property {boolean} showArchived The Archive view is open instead of the active list.
  * @property {boolean} showUnread The active list starts each server's groups with the Unread group: the sessions that
  *   run, are unread or wait for an answer.
@@ -34,8 +37,8 @@ const GRACE_MINUTES = Object.freeze([15, 5, 1, 0]);
  * @property {boolean} syncAnimations Spinners, sweeps and pulses each move in step with the others of their kind.
  * @property {import("./groups").GroupSort} groupSort The order every list of groups is in, on every server: top-level
  *   groups and the subgroups in each group. By name A to Z unless the user picked another.
- * @property {Record<string, ServerPrefsValue>} servers Every other server's collapsed groups, unread marks and pinned
- *   groups, by key.
+ * @property {Record<string, ServerPrefsValue>} servers Every other server's collapsed groups, unread marks, pinned
+ *   groups and manual order, by key.
  * @property {string[]} collapsedServers Server sections shown collapsed, by key, while the section lists several.
  * @property {number} height The most the section's list takes, in points, before it scrolls.
  * @property {string} seenUpdate The newer version of the plugin the ⋮ menu showed last, by `updateKey`, so the ⋮ button's
@@ -49,6 +52,7 @@ const initialPrefs = () => ({
     collapsed: [],
     unread: [],
     pinned: [],
+    arranged: [],
     showArchived: false,
     showUnread: false,
     unreadGrace: 5,
@@ -72,7 +76,12 @@ function normalize(value) {
     if (value.servers && typeof value.servers === "object")
         for (const key of Object.keys(value.servers)) {
             const entry = value.servers[key];
-            servers[key] = { collapsed: strings(entry && entry.collapsed), unread: strings(entry && entry.unread), pinned: strings(entry && entry.pinned) };
+            servers[key] = {
+                collapsed: strings(entry && entry.collapsed),
+                unread: strings(entry && entry.unread),
+                pinned: strings(entry && entry.pinned),
+                arranged: strings(entry && entry.arranged),
+            };
         }
     const height = typeof value.height === "number" && isFinite(value.height) ? value.height : base.height;
     const pending = value.pendingUpdate;
@@ -80,6 +89,7 @@ function normalize(value) {
         collapsed: strings(value.collapsed),
         unread: strings(value.unread),
         pinned: strings(value.pinned),
+        arranged: strings(value.arranged),
         showArchived: value.showArchived === true,
         showUnread: value.showUnread === true,
         unreadGrace: GRACE_MINUTES.includes(value.unreadGrace) ? value.unreadGrace : base.unreadGrace,
@@ -154,11 +164,13 @@ function createMemoryPrefs(initial, notify) {
  * @property {() => string[]} collapsed
  * @property {() => string[]} unread
  * @property {() => string[]} pinned
+ * @property {() => string[]} arranged
  * @property {(mutate: (draft: ServerPrefsValue) => void) => void} update
  */
 
 /**
- * One server's collapsed groups, unread marks and pinned groups. The app's own server keeps them at the top level.
+ * One server's collapsed groups, unread marks, pinned groups and manual order. The app's own server keeps them at the
+ * top level.
  * @param {Prefs} prefs
  * @param {string} key
  * @param {boolean} builtin
@@ -170,28 +182,27 @@ function serverPrefs(prefs, key, builtin) {
             collapsed: () => prefs.get().collapsed,
             unread: () => prefs.get().unread,
             pinned: () => prefs.get().pinned,
+            arranged: () => prefs.get().arranged,
             update: (mutate) => prefs.update((draft) => mutate(draft)),
         };
     /** @type {string[]} */
     const none = [];
+    /** @param {keyof ServerPrefsValue} field */
+    const read = (field) => () => {
+        const entry = prefs.get().servers[key];
+        return entry ? entry[field] : none;
+    };
     return {
-        collapsed: () => {
-            const entry = prefs.get().servers[key];
-            return entry ? entry.collapsed : none;
-        },
-        unread: () => {
-            const entry = prefs.get().servers[key];
-            return entry ? entry.unread : none;
-        },
-        pinned: () => {
-            const entry = prefs.get().servers[key];
-            return entry ? entry.pinned : none;
-        },
+        collapsed: read("collapsed"),
+        unread: read("unread"),
+        pinned: read("pinned"),
+        arranged: read("arranged"),
         update: (mutate) =>
             prefs.update((draft) => {
-                const entry = draft.servers[key] || (draft.servers[key] = { collapsed: [], unread: [], pinned: [] });
+                const entry = draft.servers[key] || (draft.servers[key] = { collapsed: [], unread: [], pinned: [], arranged: [] });
                 mutate(entry);
-                if (entry.collapsed.length === 0 && entry.unread.length === 0 && entry.pinned.length === 0) delete draft.servers[key];
+                if (entry.collapsed.length === 0 && entry.unread.length === 0 && entry.pinned.length === 0 && entry.arranged.length === 0)
+                    delete draft.servers[key];
             }),
     };
 }

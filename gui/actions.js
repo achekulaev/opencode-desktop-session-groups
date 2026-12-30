@@ -75,6 +75,86 @@ function createServerActions(shared, server, prefs) {
     /** The group, or a parent group, is archived. @param {string} path */
     const isGroupArchived = (path) => !!groups.archivedBy(settings.archived(), path);
 
+    /** The user pinned the group: it's listed before the groups next to it that aren't. @param {string} path */
+    const isPinned = (path) => prefs.pinned().includes(path);
+
+    /** The order every list of groups is in, on every server. */
+    const sort = () => shared.prefs.get().groupSort;
+
+    /** The groups in `parent`, or at the top level when undefined, in their manual order. @param {string | undefined} parent */
+    const siblingsIn = (parent) =>
+        groups.arrangeList(
+            knownGroups().filter((path) => groups.parentOf(path) === parent),
+            prefs.arranged(),
+            sort(),
+            isPinned,
+        );
+
+    /** The session runs, waits for an answer or has background work running. @param {SessionEntry} entry */
+    const goingOn = (entry) => server.working(entry.id) || server.asking(entry.id) || server.background(entry.id);
+
+    /** The server's sessions and groups have loaded, so the groups it has are known. */
+    const loaded = () => index.status() === "ready" && settings.loaded();
+
+    /**
+     * The first time a manual order is picked, it starts as the list shows the groups under `from`, the sort picked
+     * until then, with their pins. After that it keeps the order the user made. A server that hasn't loaded yet starts
+     * once it has, with its groups in name order (`arrangeNew`).
+     * @param {import("./groups").GroupSort} from
+     */
+    function takeOrder(from) {
+        if (prefs.arranged().length > 0 || !loaded()) return;
+        const sessions = index.entries().filter((entry) => !entry.archived);
+        const arranged = groups.flatPaths(groups.buildTree(knownGroups(), sessions, { sort: from, active: goingOn, pinned: isPinned }).roots);
+        if (arranged.length > 0)
+            prefs.update((draft) => {
+                draft.arranged = arranged;
+            });
+    }
+
+    let arranging = false;
+
+    /**
+     * In a manual order, gives each group that has no place in it yet one: at the top of its list or the bottom, as the
+     * order says, in name order. The list shows them there until then, so nothing moves. That's a group made in the
+     * section, by another app or an agent, or while another sort was picked.
+     * @param {string[]} known
+     */
+    function arrangeNew(known) {
+        if (arranging || !groups.isManual(sort()) || !loaded()) return;
+        const saved = new Set(prefs.arranged());
+        if (known.every((path) => saved.has(path))) return;
+        // The list calls this as it builds its rows, so the prefs change once it's done.
+        arranging = true;
+        task.defer(() => {
+            arranging = false;
+            const picked = sort();
+            if (!groups.isManual(picked) || !loaded()) return;
+            const kept = new Set(prefs.arranged());
+            const fresh = knownGroups().filter((path) => !kept.has(path));
+            if (fresh.length === 0) return;
+            prefs.update((draft) => {
+                draft.arranged = picked === "manual-top" ? fresh.concat(draft.arranged) : draft.arranged.concat(fresh);
+            });
+        });
+    }
+
+    /**
+     * Drops the group `from` onto the group `to` in its own list, or onto Ungrouped when `to` is undefined, in a manual
+     * order. Dropped beside a group in another list, it stays where it is.
+     * @param {string} from @param {string | undefined} to @param {string | undefined} placement
+     */
+    function reorderGroup(from, to, placement) {
+        if (!groups.isManual(sort())) return;
+        const parent = groups.parentOf(from);
+        if (to === undefined ? parent !== undefined : groups.parentOf(to) !== parent) return;
+        const next = groups.moveGroup(siblingsIn(parent), from, to, placement, isPinned);
+        if (next)
+            prefs.update((draft) => {
+                draft.arranged = groups.withSiblings(draft.arranged, parent, next);
+            });
+    }
+
     const ready = () => Promise.all([index.ensure(), settings.ensure()]);
 
     /** Without the plugin's server part, the server keeps no groups: say so, and how to install it. */
@@ -252,6 +332,7 @@ function createServerActions(shared, server, prefs) {
                         prefs.update((draft) => {
                             draft.collapsed = Array.from(new Set(draft.collapsed.map(moved)));
                             draft.pinned = Array.from(new Set(draft.pinned.map(moved)));
+                            draft.arranged = Array.from(new Set(draft.arranged.map(moved)));
                         });
                     }
                     await saveGroup(target, directory, context);
@@ -500,6 +581,7 @@ function createServerActions(shared, server, prefs) {
         prefs.update((draft) => {
             draft.collapsed = draft.collapsed.filter((entry) => !groups.within(entry, path));
             draft.pinned = draft.pinned.filter((entry) => !groups.within(entry, path));
+            draft.arranged = draft.arranged.filter((entry) => !groups.within(entry, path));
         });
     }
 
@@ -604,15 +686,25 @@ function createServerActions(shared, server, prefs) {
             });
         },
         /** The user pinned the group: it's listed before the groups next to it that aren't. @param {string} path */
-        isPinned: (path) => prefs.pinned().includes(path),
+        isPinned,
         /** @param {string} path */
         togglePinned(path) {
+            // In a manual order, a group pinned goes last among the pinned ones, and unpinned first among the others
+            // (the user's choice, 2026-12-29).
+            const parent = groups.parentOf(path);
+            const next = groups.isManual(sort()) ? groups.pinMove(siblingsIn(parent), path, isPinned) : undefined;
             prefs.update((draft) => {
                 const at = draft.pinned.indexOf(path);
                 if (at >= 0) draft.pinned.splice(at, 1);
                 else draft.pinned.push(path);
+                if (next) draft.arranged = groups.withSiblings(draft.arranged, parent, next);
             });
         },
+        /** Group paths in the order the user dragged them into, for the manual orders. */
+        arranged: () => prefs.arranged(),
+        takeOrder,
+        arrangeNew,
+        reorderGroup,
     };
 }
 
@@ -748,8 +840,13 @@ function createActions(world, services) {
         },
         /** The order every list of groups is in, on every server. */
         groupSort: () => prefs.get().groupSort,
-        /** @param {import("./groups").GroupSort} sort One of `GROUP_SORTS`. */
+        /**
+         * The first time a manual order is picked, each server's starts as its groups are listed now.
+         * @param {import("./groups").GroupSort} sort One of `GROUP_SORTS`.
+         */
         setGroupSort(sort) {
+            const from = prefs.get().groupSort;
+            if (groups.isManual(sort) && !groups.isManual(from)) for (const server of list()) server.takeOrder(from);
             prefs.update((draft) => {
                 draft.groupSort = sort;
             });

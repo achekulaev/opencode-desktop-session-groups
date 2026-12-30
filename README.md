@@ -24,7 +24,8 @@ projects, and keep finished work out of that list without losing it.
   default, or **Name (Z–A)**, or by activity. **Recent activity** puts the groups where something is running, waiting
   for your answer or working in the background on top, then the one whose sessions did something last, so the groups
   you use most stay near the top as you work. **Oldest activity** turns that around. Subgroups are sorted the same way
-  in each group, groups with no sessions come last, and sessions inside a group keep their own order.
+  in each group, groups with no sessions come last, and sessions inside a group keep their own order. Or pick
+  **Manual (new on top)** or **Manual (new at bottom)**, and drag groups by their `⠿` handle into the order you want.
 - **Pinned groups on top.** **Pin group** in a group's `⋯` menu keeps it at the top of the list, under the Unread
   group, whatever the sort, with a pin on its folder. Pinned groups are sorted among themselves, and a pinned subgroup
   goes first in its own group.
@@ -62,9 +63,10 @@ projects, and keep finished work out of that list without losing it.
   sessions in a group. They work from the terminal as well.
 - **Every server you connect.** When the app is connected to more than one server, such as a machine over SSH, each
   gets its own part of the list with its own groups. With just one, the list shows no server names.
-- **It remembers.** Collapsed and pinned groups, the order groups are sorted in, whether the Archive view is open,
-  whether the Unread group shows and its grace period, your unread marks and the height you drag the list to are kept
-  across app restarts. Which sessions show their subagents is forgotten when the app restarts.
+- **It remembers.** Collapsed and pinned groups, the order groups are sorted in, the order you dragged them into,
+  whether the Archive view is open, whether the Unread group shows and its grace period, your unread marks and the
+  height you drag the list to are kept across app restarts. Which sessions show their subagents is forgotten when the
+  app restarts.
 
 ## Requirements
 
@@ -157,6 +159,14 @@ the section still lists that server's sessions in their groups, but it can't cre
 - **Pin a group:** **Pin group** in a group's `⋯` menu lists it before the groups next to it, and **Unpin group** puts
   it back. A pinned group keeps its pin when you rename or archive it. Pins are kept in the app, for each server, so
   another computer connected to the same server has its own.
+- **Order groups by hand:** pick **Manual (new on top)** or **Manual (new at bottom)** in **Sort groups by**. The
+  groups keep the order they were in, and a `⠿` handle shows beside a group's `⋯` button on hover. Drag a group by it
+  onto another group's top or bottom edge to put it above or below, or onto the middle of the row to take its place.
+  A group moves only within its own list: top-level groups among themselves, subgroups inside their group. Pinned
+  groups stay first and are ordered among themselves. Pinning a group puts it last of the pinned ones, and unpinning
+  it puts it first of the others. New groups come at the top of their list, under the pinned ones, or at the bottom,
+  as the item you picked says. Pick another sort and the order you made is kept for when you come back to Manual. The
+  order is kept in the app, for each server. There's no handle while you search, or in the Archive view.
 - **Group a session:** drag it onto a group by the `⠿` handle that shows beside its `⋯` button on hover, pick
   **Move to group…** in its `⋯` menu, click the group button in the session's header, or type `/group Work/Client` in
   the prompt. To take it out of its group, drag it onto Ungrouped, or pick **No group** in **Move to group…**.

@@ -36,7 +36,16 @@ const UPDATE_ICON = "arrow-down-to-line";
 /** Sort groups by, in the ⋮ menu: the app's ⌃⌄. Desktop 2.6.7 draws no icon on an item with a submenu, though. */
 const SORT_ICON = "chevron-grabber-vertical";
 /** What Sort groups by calls each order groups can be listed in. @type {Record<import("./groups").GroupSort, string>} */
-const SORT_TITLES = Object.freeze({ "name-az": "Name (A–Z)", "name-za": "Name (Z–A)", recent: "Recent activity", oldest: "Oldest activity" });
+const SORT_TITLES = Object.freeze({
+    "name-az": "Name (A–Z)",
+    "name-za": "Name (Z–A)",
+    recent: "Recent activity",
+    oldest: "Oldest activity",
+    "manual-top": "Manual (new on top)",
+    "manual-bottom": "Manual (new at bottom)",
+});
+/** What a group's drag handle carries: this, then the group's path. A session's carries its id. */
+const GROUP_DRAG = "group\n";
 /** Keys the Archive view folds its groups and servers with start with this, apart from the active list's. */
 const ARCHIVE_KEY = "\u0000archive";
 
@@ -67,7 +76,7 @@ const COUNT = Object.freeze({ minW: 18, h: 18, px: 5, radius: 9, center: true, s
 /** A question mark or spinner in a count's place, in a box as tall as the count. */
 const COUNT_SLOT = Object.freeze({ w: COUNT.h, h: COUNT.h, center: true, shrink: false });
 const COUNT_TEXT = Object.freeze({ size: 11, lineHeight: 18, tabular: true, noWrap: true });
-const HANDLE = Object.freeze({ w: 16, h: 20, shrink: false, cursor: "grab", help: "Drag onto a group" });
+const HANDLE = Object.freeze({ w: 16, h: 20, shrink: false, cursor: "grab" });
 const HANDLE_BOX = Object.freeze({ w: 16, h: 20, center: true });
 const DOT = Object.freeze({ w: 7, h: 7, radius: 3.5 });
 const IDLE = Object.freeze({ w: 6, h: 6, radius: 3, fill: "text-faint", opacity: 0.35 });
@@ -179,7 +188,7 @@ function shimmer(content, props, color, still, beat) {
  * @typedef {import("./actions").ServerActions} ServerActions
  * @typedef {import("./groups").SessionEntry} SessionEntry
  * @typedef {import("./groups").GroupNode} GroupNode
- * @typedef {{ title: string, icon?: IconName, detail?: string, danger?: boolean, enabled?: boolean, checked?: boolean, children?: MenuItem[], run?: () => void }} MenuItem
+ * @typedef {{ title: string, icon?: IconName, detail?: string, danger?: boolean, enabled?: boolean, checked?: boolean, children?: MenuLine[], run?: () => void }} MenuItem
  * @typedef {MenuItem | "separator"} MenuLine
  * @typedef {"spin" | "sweep" | "pulse"} Beat
  */
@@ -431,6 +440,21 @@ function createSidebar(ctx, deps) {
     }
 
     /**
+     * While a group is dragged by its handle, the rows a drop does nothing on: groups in another list, and groups pinned
+     * when it isn't, or not pinned when it is. Ungrouped takes only a top-level group that isn't pinned. They take no
+     * drop, so the app draws no line for it there (the user asked, 2026-12-29). `path` is undefined for Ungrouped.
+     * @param {ServerActions} server @param {string | undefined} path
+     */
+    function refuses(server, path) {
+        const prefix = `g\n${server.key}\n`;
+        if (!draggedRow || !draggedRow.startsWith(prefix)) return false;
+        const dragged = draggedRow.slice(prefix.length);
+        const pinned = server.isPinned(dragged);
+        if (path === undefined) return groups.parentOf(dragged) !== undefined || pinned;
+        return groups.parentOf(path) !== groups.parentOf(dragged) || server.isPinned(path) !== pinned;
+    }
+
+    /**
      * Opens a row's menu beside its ⋯ button, or where the user right-clicked.
      * @param {string} key
      * @param {string} label
@@ -448,7 +472,7 @@ function createSidebar(ctx, deps) {
             if (line.detail) item.detail = line.detail;
             if (line.enabled === false) item.enabled = false;
             if (line.checked) item.checked = true;
-            if (line.children) item.children = line.children.map((child, at) => entry(child, `${id}.${at}`));
+            if (line.children) item.children = line.children.map((child, at) => (child === "separator" ? { kind: /** @type {const} */ ("separator") } : entry(child, `${id}.${at}`)));
             return item;
         };
         /** @type {MenuEntry[]} */
@@ -553,11 +577,14 @@ function createSidebar(ctx, deps) {
               : known.filter((path) => !server.isGroupArchived(path));
         // Each list of groups is in the order Sort groups by picked, with the pinned ones first. By activity, only the
         // sessions this view shows count, and a group where something runs, waits for an answer or has background work
-        // running counts as the most recent (the user's choices, 2026-12-28).
+        // running counts as the most recent (the user's choices, 2026-12-28). A manual order is the one the user
+        // dragged the groups into.
         const sort = actions.groupSort();
+        const manual = groups.isManual(sort);
+        if (manual) server.arrangeNew(known);
         /** @param {SessionEntry} entry */
         const active = (entry) => server.working(entry.id) || server.asking(entry.id) || server.background(entry.id);
-        const order = { rank, sort, active, pinned: server.isPinned };
+        const order = { rank, sort, active, pinned: server.isPinned, arranged: server.arranged() };
         const tree = groups.buildTree(
             paths,
             sessions,
@@ -654,8 +681,12 @@ function createSidebar(ctx, deps) {
             pushSubagents(rows, entry.id, depth + 1);
         }
 
-        /** @param {Row[]} rows @param {GroupNode} node @param {number} depth */
-        function pushGroup(rows, node, depth) {
+        /**
+         * A group's row, then its subgroups and sessions while it's open. In a manual order, its handle drags it within
+         * its list, of `siblings` groups, only in the whole active list: search and the Archive view show part of it.
+         * @param {Row[]} rows @param {GroupNode} node @param {number} depth @param {number} siblings
+         */
+        function pushGroup(rows, node, depth, siblings) {
             const open = expanded(node.path);
             // A collapsed group shows what runs or waits anywhere inside it. Open, its rows show their own.
             rows.push({
@@ -667,6 +698,7 @@ function createSidebar(ctx, deps) {
                 depth,
                 open,
                 archiveView,
+                reorder: manual && !searching && !archiveView && siblings > 1,
                 collapseKey: viewKey(node.path),
                 count: node.count,
                 working: !open && anyWorking(node),
@@ -676,7 +708,7 @@ function createSidebar(ctx, deps) {
                 unread: !open && anyUnread(node),
             });
             if (!open) return;
-            for (const child of node.groups) pushGroup(rows, child, depth + 1);
+            for (const child of node.groups) pushGroup(rows, child, depth + 1, node.groups.length);
             for (const entry of node.sessions) pushSession(rows, entry, depth + 1);
         }
 
@@ -748,7 +780,7 @@ function createSidebar(ctx, deps) {
                     kind: "note",
                     text: "The plugin isn’t installed on this server, so its groups have no default folder or context.",
                 });
-            for (const node of tree.roots) pushGroup(rows, node, 0);
+            for (const node of tree.roots) pushGroup(rows, node, 0, tree.roots.length);
             if (!archiveView && !searching && tree.roots.length === 0)
                 rows.push({
                     key: `m\n${server.key}`,
@@ -796,7 +828,7 @@ function createSidebar(ctx, deps) {
                     kind: "note",
                     text: "The plugin isn’t installed on this server, so its groups have no default folder or context.",
                 });
-            for (const node of tree.roots) pushGroup(rows, node, 0);
+            for (const node of tree.roots) pushGroup(rows, node, 0, tree.roots.length);
             if (tree.ungrouped.length > 0 || (!archiveView && !searching)) pushUngrouped(rows);
         }
 
@@ -1029,7 +1061,7 @@ function createSidebar(ctx, deps) {
                 row.searching && ui.text(groups.basename(entry.directory), PROJECT, { opacity: dim }),
                 // The Unread group holds only copies, so a session is dragged from its group or Ungrouped (the user's
                 // choice, 2026-12-23).
-                hot && !row.inUnread && dragHandle(row, entry),
+                hot && !row.inUnread && dragHandle(row, entry.id, entry.title, "Drag onto a group"),
                 hot
                     ? menuButton(row.key, label, (event) => void openMenu(row.key, label, lines(event), menuAt(row.key)))
                     : // A session leaving the Unread group shows only its wheel there, not when it last did something (the
@@ -1046,18 +1078,20 @@ function createSidebar(ctx, deps) {
     }
 
     /**
-     * What a hovered session is dragged by, beside its ⋯ button. The row itself can't be the drag item: the app starts
-     * no drag from a drag item with anything pressable in it, and a drag item passes no click through.
-     * @param {Row} row @param {SessionEntry} entry
+     * What a hovered session, or a group in a manual order, is dragged by, beside its ⋯ button. The row itself can't
+     * be the drag item: the app starts no drag from a drag item with anything pressable in it, and a drag item passes
+     * no click through.
+     * @param {Row} row @param {string} data @param {string} label @param {string} help
      */
-    function dragHandle(row, entry) {
+    function dragHandle(row, data, label, help) {
         return ui.dragItem(
             Object.assign(
                 {
                     key: `${row.key}\ndrag`,
                     group: `sg\n${row.server.key}`,
-                    data: entry.id,
-                    label: entry.title,
+                    data,
+                    label,
+                    help,
                     onDragStart: () => setDragged(row.key),
                     onDragEnd: () => {
                         if (draggedRow === row.key) setDragged(undefined);
@@ -1216,12 +1250,20 @@ function createSidebar(ctx, deps) {
         );
     }
 
-    /** @param {ServerActions} server @param {string | undefined} group */
+    /**
+     * What a drop onto a group's row, or Ungrouped's when `group` is undefined, does: a session moves into it, and a
+     * group dragged in a manual order goes above it, below it or in its place, as the drop's placement says.
+     * @param {ServerActions} server @param {string | undefined} group
+     */
     function dropInto(server, group) {
         return (/** @type {UiEvent} */ event) => {
             // The drop lets go of the dragged row: once the row has moved, its handle may not hear its drag end.
             setDragged(undefined);
             const id = event.data;
+            if (id && id.startsWith(GROUP_DRAG)) {
+                if (!query.trim() && !actions.showArchived()) server.reorderGroup(id.slice(GROUP_DRAG.length), group, event.placement);
+                return;
+            }
             const entry = id ? server.data.index.get(id) : undefined;
             if (entry && entry.group !== group) void server.move(entry.id, group);
         };
@@ -1263,7 +1305,7 @@ function createSidebar(ctx, deps) {
         const folder = node.pinned ? (row.open ? folderOpenPinned : folderPinned) : undefined;
         return indent(
             row,
-            ui.dropZone({ key: `${row.key}\ndrop`, group: `sg\n${server.key}`, grow: 1, minW: 0, onDrop: dropInto(server, path) }, [
+            ui.dropZone({ key: `${row.key}\ndrop`, group: `sg\n${server.key}`, grow: 1, minW: 0, disabled: refuses(server, path), onDrop: dropInto(server, path) }, [
                 frame(
                     row,
                     Object.assign(
@@ -1283,6 +1325,7 @@ function createSidebar(ctx, deps) {
                         ui.box(SLOT, { opacity: dim }, [toggle(row.open, hot, folder)]),
                         name,
                         ui.spacer(),
+                        hot && row.reorder && dragHandle(row, GROUP_DRAG + path, node.name, "Drag to reorder"),
                         ...groupEnd(row, hot, menu, label),
                     ]),
                 ),
@@ -1301,7 +1344,7 @@ function createSidebar(ctx, deps) {
         const home = server.home();
         return indent(
             row,
-            ui.dropZone({ key: `${row.key}\ndrop`, group: `sg\n${server.key}`, grow: 1, minW: 0, onDrop: dropInto(server, undefined) }, [
+            ui.dropZone({ key: `${row.key}\ndrop`, group: `sg\n${server.key}`, grow: 1, minW: 0, disabled: refuses(server, undefined), onDrop: dropInto(server, undefined) }, [
                 frame(
                     row,
                     Object.assign(
@@ -1714,8 +1757,8 @@ function createSidebar(ctx, deps) {
     }
 
     /**
-     * The order every list of groups is in, with a tick by the one picked in its submenu. Desktop 2.6.7 draws no
-     * `detail` on an item with a submenu, so its title can't say which one that is.
+     * The order every list of groups is in, with a tick by the one picked in its submenu, and a line before the manual
+     * orders. Desktop 2.6.7 draws no `detail` on an item with a submenu, so its title can't say which one that is.
      * @returns {MenuItem}
      */
     function sortItem() {
@@ -1723,11 +1766,11 @@ function createSidebar(ctx, deps) {
         return {
             title: "Sort groups by",
             icon: SORT_ICON,
-            children: groups.GROUP_SORTS.map((sort) => ({
-                title: SORT_TITLES[sort],
-                checked: sort === picked,
-                run: () => actions.setGroupSort(sort),
-            })),
+            children: groups.GROUP_SORTS.flatMap((sort) => {
+                /** @type {MenuLine} */
+                const item = { title: SORT_TITLES[sort], checked: sort === picked, run: () => actions.setGroupSort(sort) };
+                return sort === "manual-top" ? ["separator", item] : [item];
+            }),
         };
     }
 
@@ -1857,12 +1900,15 @@ function createSidebar(ctx, deps) {
                 reveal = undefined;
             }
         }
-        // A leaving session's row draws again as its wheel drains.
+        // A leaving session's row draws again as its wheel drains, and a group's or Ungrouped's as a group's drag starts
+        // or ends, to take it or not.
         const clock = Date.now();
         const versions = list.map((row) => {
             const kinds = beating.get(row.key);
+            const refused = row.kind === "group" ? refuses(row.server, row.node.path) : row.kind === "ungrouped" && refuses(row.server, undefined);
             return (
                 (isHot(row.key) ? "hot" : "") +
+                (refused ? "-" : "") +
                 (row.until !== undefined ? `:${Math.ceil((row.until - clock) / 1000)}` : "") +
                 (kinds ? `~${kinds.map((kind) => beats[kind]).join(",")}` : "")
             );

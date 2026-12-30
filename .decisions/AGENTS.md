@@ -20,7 +20,8 @@ one way and not another. Read this index when a session starts, then only the de
 | [Archive is its own view](archive-view.md) | Working on archived sessions or groups, the archive button, or archive search |
 | [Archiving stops a session's work](archive-stops-work.md) | Changing what archiving a session or a group does, or `session.archived` handling |
 | [The Unread group and the ⋮ menu](unread-group.md) | Working on the Unread group, Show Unread, the toolbar's ⋮ menu, or how long a read session stays there |
-| [Sort groups by](group-sort.md) | Changing the order groups are listed in, Sort groups by, or ordering groups by hand, as PR #3 did |
+| [Sort groups by](group-sort.md) | Changing the order groups are listed in, Sort groups by, or PR #3 |
+| [Manual group order](manual-group-order.md) | Changing the manual orders, dragging groups, the `arranged` prefs, or which rows take a dragged group |
 | [Pinned groups](pinned-groups.md) | Changing Pin group, how pinned groups are ordered or look, or where pins are saved |
 | [The session menu](session-menu.md) | Changing a session's menu, adding a menu item or command, or reading a modifier key as a menu opens |
 | [RoutedChanged's session has no serverId](routed-changed-has-no-server.md) | Using `Sessions.RoutedChanged`, the open session isn't highlighted, or Desktop has a new version |

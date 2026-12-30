@@ -44,14 +44,18 @@ const MAX_CONTEXT_LENGTH = 100000;
  */
 
 /**
- * The order groups are listed in, each list of them on its own: by name, A to Z or Z to A, or by their latest session
- * activity, the most recent first (`recent`) or the oldest first (`oldest`). By activity, a group where something goes
- * on now counts as the most recent.
- * @typedef {"name-az" | "name-za" | "recent" | "oldest"} GroupSort
+ * The order groups are listed in, each list of them on its own: by name, A to Z or Z to A, by their latest session
+ * activity, the most recent first (`recent`) or the oldest first (`oldest`), or in the order the user dragged them
+ * into, with new groups at the top (`manual-top`) or the bottom (`manual-bottom`). By activity, a group where
+ * something goes on now counts as the most recent.
+ * @typedef {"name-az" | "name-za" | "recent" | "oldest" | "manual-top" | "manual-bottom"} GroupSort
  */
 
 /** Every order groups can be listed in, as Sort groups by offers them. @type {readonly GroupSort[]} */
-const GROUP_SORTS = Object.freeze(/** @type {GroupSort[]} */ (["name-az", "name-za", "recent", "oldest"]));
+const GROUP_SORTS = Object.freeze(/** @type {GroupSort[]} */ (["name-az", "name-za", "recent", "oldest", "manual-top", "manual-bottom"]));
+
+/** Groups are in the order the user dragged them into. @param {GroupSort | undefined} sort */
+const isManual = (sort) => sort === "manual-top" || sort === "manual-bottom";
 
 /** Finished since the user last looked at it, as the app decides it. @param {SessionEntry} entry */
 const isUnread = (entry) => entry.idle !== undefined && (entry.viewed === undefined || entry.idle > entry.viewed);
@@ -233,15 +237,40 @@ function writeGroup(metadata, group) {
 }
 
 /**
+ * Where a group comes in a manual order: its place in `arranged`, the paths in the order the user put them in. Only
+ * siblings are compared, so only their places among each other count. A group not in it yet is new: it comes before
+ * them all under `manual-top`, after them all under `manual-bottom`.
+ * @param {readonly string[]} arranged @param {GroupSort | undefined} sort @returns {(path: string) => number}
+ */
+function manualRank(arranged, sort) {
+    /** @type {Map<string, number>} */
+    const at = new Map();
+    arranged.forEach((path, index) => {
+        if (!at.has(path)) at.set(path, index);
+    });
+    const fresh = sort === "manual-top" ? -1 : arranged.length;
+    return (path) => {
+        const index = at.get(path);
+        return index === undefined ? fresh : index;
+    };
+}
+
+/**
  * How to order a list of sibling groups. By activity, groups where something goes on now come first under `recent`
  * and last under `oldest`, then the rest by their latest activity. Groups that hold no session come after all of
- * them, and groups with the same time, empty ones too, are in name order.
+ * them, and groups with the same time, empty ones too, are in name order. In a manual order, they're as `arranged`
+ * has them, and new ones in name order.
  * @param {GroupSort | undefined} sort
+ * @param {readonly string[]} [arranged]
  * @returns {(a: GroupNode, b: GroupNode) => number}
  */
-function sortOrder(sort) {
+function sortOrder(sort, arranged) {
     /** @param {GroupNode} a @param {GroupNode} b */
     const byName = (a, b) => compareNames(a.name, b.name);
+    if (isManual(sort)) {
+        const rank = manualRank(arranged || [], sort);
+        return (a, b) => rank(a.path) - rank(b.path) || byName(a, b);
+    }
     if (sort === "name-za") return (a, b) => byName(b, a);
     if (sort !== "recent" && sort !== "oldest") return byName;
     const sign = sort === "recent" ? 1 : -1;
@@ -255,22 +284,80 @@ function sortOrder(sort) {
 /**
  * How to order a list of sibling groups: the pinned ones first, then the rest, each as `sort` says.
  * @param {GroupSort | undefined} sort
+ * @param {readonly string[]} [arranged]
  * @returns {(a: GroupNode, b: GroupNode) => number}
  */
-function groupOrder(sort) {
-    const order = sortOrder(sort);
+function groupOrder(sort, arranged) {
+    const order = sortOrder(sort, arranged);
     return (a, b) => Number(b.pinned) - Number(a.pinned) || order(a, b);
 }
+
+/**
+ * Sibling groups by path, in their manual order: the pinned ones first, then the others, each as `arranged` has
+ * them, with new ones at the top or the bottom as `sort` says, in name order.
+ * @param {readonly string[]} paths @param {readonly string[]} arranged @param {GroupSort} sort @param {(path: string) => boolean} pinned
+ */
+function arrangeList(paths, arranged, sort, pinned) {
+    const rank = manualRank(arranged, sort);
+    return paths
+        .slice()
+        .sort((a, b) => Number(pinned(b)) - Number(pinned(a)) || rank(a) - rank(b) || compareNames(nameOf(a), nameOf(b)));
+}
+
+/** The pinned ones first, each part in the order it was in. @param {string[]} list @param {(path: string) => boolean} pinned */
+const pinnedFirst = (list, pinned) => list.filter(pinned).concat(list.filter((path) => !pinned(path)));
+
+/**
+ * A list of sibling groups, in the order shown, with `from` dropped onto `to`: above it (`before`), below it
+ * (`after`), or in its place (`inside`), which is below it when `from` comes from above. Without `to`, it goes last,
+ * as dropped onto Ungrouped. A group stays among the pinned ones or among the others, whichever it's in, so dropped
+ * beyond them it goes as far as it can. Undefined when nothing moves.
+ * @param {string[]} list @param {string} from @param {string | undefined} to @param {string | undefined} placement
+ * @param {(path: string) => boolean} pinned
+ */
+function moveGroup(list, from, to, placement, pinned) {
+    const start = list.indexOf(from);
+    const target = to === undefined ? list.length : list.indexOf(to);
+    if (start < 0 || target < 0 || from === to) return undefined;
+    const rest = list.filter((path) => path !== from);
+    const after = placement === "after" || (placement === "inside" && start < target);
+    const at = to === undefined ? rest.length : rest.indexOf(to) + (after ? 1 : 0);
+    rest.splice(at, 0, from);
+    const next = pinnedFirst(rest, pinned);
+    return next.every((path, index) => path === list[index]) ? undefined : next;
+}
+
+/**
+ * A list of sibling groups, in the order shown, as pinning `path` or unpinning it leaves it: right after the other
+ * pinned ones either way, so pinned it's the last of them, and unpinned the first of the others. `pinned` says which
+ * are pinned before the change.
+ * @param {string[]} list @param {string} path @param {(path: string) => boolean} pinned
+ */
+function pinMove(list, path, pinned) {
+    const rest = list.filter((item) => item !== path);
+    rest.splice(rest.filter(pinned).length, 0, path);
+    return rest;
+}
+
+/**
+ * A manual order with the list of groups in `parent`, Ungrouped's top level when undefined, as given. Only siblings'
+ * places among each other count, so the list goes at the end.
+ * @param {readonly string[]} arranged @param {string | undefined} parent @param {string[]} list
+ */
+const withSiblings = (arranged, parent, list) => arranged.filter((path) => parentOf(path) !== parent).concat(list);
+
+/** Every group in the tree, each before its subgroups, by path. @param {GroupNode[]} nodes @returns {string[]} */
+const flatPaths = (nodes) => nodes.flatMap((node) => [node.path, ...flatPaths(node.groups)]);
 
 /**
  * Builds the group tree from the known group paths and the sessions to show. With `prune`, groups that hold no
  * session are dropped unless `keep` says otherwise, as while searching. Groups are listed as `sort` says, by name A to
  * Z unless it says otherwise, with the ones `pinned` says before the others in each list; only the sessions given
- * count for their activity, and `active` says which of them go on now. Sessions sort by `rank`, lowest first, then by
- * their last activity, newest first.
+ * count for their activity, and `active` says which of them go on now. A manual order takes their places from
+ * `arranged`. Sessions sort by `rank`, lowest first, then by their last activity, newest first.
  * @param {Iterable<string>} groupPaths
  * @param {SessionEntry[]} sessions
- * @param {{ prune?: boolean, keep?: (path: string) => boolean, rank?: (session: SessionEntry) => number, sort?: GroupSort, active?: (session: SessionEntry) => boolean, pinned?: (path: string) => boolean }} [options]
+ * @param {{ prune?: boolean, keep?: (path: string) => boolean, rank?: (session: SessionEntry) => number, sort?: GroupSort, active?: (session: SessionEntry) => boolean, pinned?: (path: string) => boolean, arranged?: readonly string[] }} [options]
  * @returns {{ roots: GroupNode[], ungrouped: SessionEntry[] }}
  */
 function buildTree(groupPaths, sessions, options) {
@@ -315,7 +402,7 @@ function buildTree(groupPaths, sessions, options) {
     for (const session of sessions) ranks.set(session.id, opts.rank ? opts.rank(session) : 0);
     /** @param {SessionEntry} a @param {SessionEntry} b */
     const byOrder = (a, b) => (ranks.get(a.id) || 0) - (ranks.get(b.id) || 0) || b.updated - a.updated;
-    const order = groupOrder(opts.sort);
+    const order = groupOrder(opts.sort, opts.arranged);
     /** @param {GroupNode[]} list @returns {GroupNode[]} */
     const finish = (list) => {
         for (const node of list) {
@@ -347,6 +434,7 @@ module.exports = {
     UNREAD,
     MAX_CONTEXT_LENGTH,
     GROUP_SORTS,
+    isManual,
     isUnread,
     activityTime,
     newestFirst,
@@ -370,5 +458,10 @@ module.exports = {
     readGroup,
     writeGroup,
     buildTree,
+    arrangeList,
+    moveGroup,
+    pinMove,
+    withSiblings,
+    flatPaths,
     plural,
 };
