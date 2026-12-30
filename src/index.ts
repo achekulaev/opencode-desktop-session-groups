@@ -24,18 +24,38 @@ import {
   type GroupNode,
   type SessionEntry,
 } from "./groups"
-import { SessionGroups, type GroupDefinition } from "./rpc"
+import { SessionGroups, type GroupDefinition, type Options } from "./rpc"
 
 const PAGE_SIZE = 200
 const STORAGE_KEY = "groups"
+const OPTIONS_KEY = "options"
 const PACKAGE = "opencode-desktop-session-groups"
 /** How long the newest version npm reported is kept, in milliseconds. */
 const LATEST_FOR = 60 * 60 * 1000
+const NAMESPACE = "session_groups"
+
+/** The agent tools, in the order Settings › Session groups lists them, with what it says of each. */
+const TOOLS = [
+  { name: "list", title: "List groups", description: "Lists the groups, the sessions in each and their default folders." },
+  { name: "current", title: "Find a session's group", description: "Says which group a session is in, and where new sessions in it start." },
+  { name: "create", title: "Start sessions", description: "Starts a session in a group, which can begin work on a first message at once." },
+  { name: "move", title: "Move sessions", description: "Moves a session into a group, creating the group if needed." },
+  { name: "remove", title: "Take sessions out of groups", description: "Takes a session out of its group, so it's listed under Ungrouped." },
+  { name: "archive", title: "Archive sessions", description: "Archives a session, stopping what it runs, or restores it." },
+] as const
+
+type ToolName = (typeof TOOLS)[number]["name"]
+
+/** The name agents call a tool by, such as `session_groups_list`. */
+const toolName = (name: ToolName) => `${NAMESPACE}_${name}`
 
 type Context = Parameters<Parameters<typeof Plugin.define>[0]["setup"]>[0]
 
 /** Each group the user created or gave settings, by path. Groups that only hold sessions need no entry. */
 type Definitions = Record<string, { directory?: string; context?: string; archived?: number }>
+
+/** What the user set in Settings › Session groups. Tools are kept by the name agents call them by. */
+type StoredOptions = { disabledTools: string[] }
 
 const sessionID = {
   type: "string",
@@ -49,6 +69,8 @@ export default Plugin.define({
     const home = homedir()
     const store = createDefinitions(ctx)
     const latest = createLatest()
+    const optionStore = createOptions(ctx)
+    await optionStore.refresh().catch((error: unknown) => console.error("session-groups: could not read the settings", error))
 
     void migrateLegacyGroups(ctx).catch((error: unknown) => console.error("session-groups: migration failed", error))
 
@@ -144,7 +166,30 @@ export default Plugin.define({
         const version = await latest()
         return version ? { version } : {}
       },
+      options: async () => {
+        await optionStore.refresh()
+        return optionsOf(optionStore.current())
+      },
+      configure: async (input) => {
+        const { tools } = input as { tools?: { enable?: string[]; disable?: string[] } }
+        const known = new Set(TOOLS.map((tool) => toolName(tool.name)))
+        const enable = new Set((tools?.enable ?? []).filter((name) => known.has(name)))
+        const disable = (tools?.disable ?? []).filter((name) => known.has(name) && !enable.has(name))
+        await optionStore.update((draft) => {
+          draft.disabledTools = Array.from(new Set(draft.disabledTools.filter((name) => !enable.has(name)).concat(disable)))
+        })
+        await ctx.tool.reload()
+        await rpc.events.emit("changed", {})
+        return optionsOf(optionStore.current())
+      },
     })
+
+    /** Refuses a call to a tool the user turned off, should an agent still have it from before. */
+    const allowed = async (name: ToolName) => {
+      if (await optionStore.refresh()) void ctx.tool.reload().catch(() => undefined)
+      if (optionStore.current().disabledTools.includes(toolName(name)))
+        throw new Error(`The user turned ${toolName(name)} off in the app's Settings › Session groups.`)
+    }
 
     const archiveGroups = async (changes: ArchiveChanges) => {
       if (changes.archive.length === 0 && changes.restore.length === 0) return
@@ -181,6 +226,14 @@ export default Plugin.define({
       return info
     }
     await ctx.session.hook("context", async (request) => {
+      // The app reaches one copy of the plugin, and the plugin runs once for each folder with sessions, so another
+      // copy may have changed the settings. A tool turned off leaves this request; one turned on joins the next.
+      try {
+        if (await optionStore.refresh()) void ctx.tool.reload().catch((error: unknown) => console.error("session-groups: could not reload the tools", error))
+        for (const name of optionStore.current().disabledTools) delete request.tools[name]
+      } catch (error) {
+        console.error("session-groups: could not read the settings", error)
+      }
       try {
         const group = readGroup((await rootInfo(request.sessionID)).metadata)
         if (!group) return
@@ -206,13 +259,18 @@ export default Plugin.define({
     })
 
     await ctx.tool.transform((editor) => {
+      // A tool the user turned off isn't added, so agents don't see it. With all of them off, neither is the namespace.
+      const off = new Set(optionStore.current().disabledTools)
+      const on = (name: ToolName) => !off.has(toolName(name))
+      if (!TOOLS.some((tool) => on(tool.name))) return
+
       editor.namespace({
-        name: "session_groups",
+        name: NAMESPACE,
         description:
           "Organize OpenCode sessions (conversations) into groups, as the Session groups section of the desktop app's sidebar shows them, and start new sessions in a group. Groups hold sessions; they are not filesystem folders.",
       })
 
-      editor.add({
+      if (on("list")) editor.add({
         name: "list",
         description:
           "List the session groups of the Session groups section in the desktop app's sidebar, the sessions in each, and each group's default folder. Groups hold OpenCode sessions; they are not filesystem folders.",
@@ -225,8 +283,9 @@ export default Plugin.define({
           },
           additionalProperties: false,
         },
-        options: { namespace: "session_groups", codemode: false },
+        options: { namespace: NAMESPACE, codemode: false },
         execute: async (input, context) => {
+          await allowed("list")
           const options = input as { group?: string; includeArchived?: boolean; includeUngrouped?: boolean }
           const current = await rootOf(ctx, context.sessionID)
           const scope = options.group === undefined ? undefined : normalizePath(options.group)
@@ -265,7 +324,7 @@ export default Plugin.define({
         },
       })
 
-      editor.add({
+      if (on("current")) editor.add({
         name: "current",
         description:
           "Get the session group this session belongs to and the folder new sessions in that group start in. Pass the group to session_groups_create to start a session next to this one.",
@@ -274,8 +333,9 @@ export default Plugin.define({
           properties: { sessionID },
           additionalProperties: false,
         },
-        options: { namespace: "session_groups", codemode: false },
+        options: { namespace: NAMESPACE, codemode: false },
         execute: async (input, context) => {
+          await allowed("current")
           const options = input as { sessionID?: string }
           const target = await ctx.session.get({ sessionID: options.sessionID ?? context.sessionID })
           const root = target.parentID ? await ctx.session.get({ sessionID: await rootOf(ctx, target.id) }) : target
@@ -297,7 +357,7 @@ export default Plugin.define({
         },
       })
 
-      editor.add({
+      if (on("create")) editor.add({
         name: "create",
         description:
           "Create a new top-level OpenCode session in a session group, optionally with a first message that it starts working on at once. The new session uses this session's model and starts in the group's default folder unless a directory is given. It does not open in the app; it appears in the sidebar and its Session groups section.",
@@ -324,8 +384,9 @@ export default Plugin.define({
           required: ["group"],
           additionalProperties: false,
         },
-        options: { namespace: "session_groups", codemode: false },
+        options: { namespace: NAMESPACE, codemode: false },
         execute: async (input, context) => {
+          await allowed("create")
           const options = input as { group: string; prompt?: string; directory?: string; title?: string; agent?: string }
           const group = normalizePath(options.group)
           const caller = await ctx.session.get({ sessionID: context.sessionID })
@@ -374,7 +435,7 @@ export default Plugin.define({
         },
       })
 
-      editor.add({
+      if (on("move")) editor.add({
         name: "move",
         description:
           "Move an OpenCode session into a session group of the Session groups section in the desktop app's sidebar, creating the group if needed. Not a filesystem operation: it moves no files and does not change the session's working directory.",
@@ -387,8 +448,9 @@ export default Plugin.define({
           required: ["group"],
           additionalProperties: false,
         },
-        options: { namespace: "session_groups", codemode: false },
+        options: { namespace: NAMESPACE, codemode: false },
         execute: async (input, context) => {
+          await allowed("move")
           const options = input as { group: string; sessionID?: string }
           const group = normalizePath(options.group)
           if (!group) throw new Error("The group path is empty.")
@@ -402,7 +464,7 @@ export default Plugin.define({
         },
       })
 
-      editor.add({
+      if (on("remove")) editor.add({
         name: "remove",
         description:
           "Take an OpenCode session out of its session group, so the Session groups section in the desktop app's sidebar lists it under Ungrouped. The session itself is kept.",
@@ -411,8 +473,9 @@ export default Plugin.define({
           properties: { sessionID },
           additionalProperties: false,
         },
-        options: { namespace: "session_groups", codemode: false },
+        options: { namespace: NAMESPACE, codemode: false },
         execute: async (input, context) => {
+          await allowed("remove")
           const options = input as { sessionID?: string }
           const id = await rootOf(ctx, options.sessionID ?? context.sessionID)
           const info = await ctx.session.get({ sessionID: id })
@@ -423,7 +486,7 @@ export default Plugin.define({
         },
       })
 
-      editor.add({
+      if (on("archive")) editor.add({
         name: "archive",
         description:
           "Archive an OpenCode session, or restore it with archived: false. An archived session leaves the app's sidebar but keeps its session group. Restoring a session in an archived group restores the group too. Nothing is deleted. While the desktop app is open, archiving stops what the session runs: its agent, its subagents and their background commands. Archiving the current session stops this reply too, so do it last.",
@@ -435,8 +498,9 @@ export default Plugin.define({
           },
           additionalProperties: false,
         },
-        options: { namespace: "session_groups", codemode: false },
+        options: { namespace: NAMESPACE, codemode: false },
         execute: async (input, context) => {
+          await allowed("archive")
           const options = input as { sessionID?: string; archived?: boolean }
           const archived = options.archived ?? true
           const id = await rootOf(ctx, options.sessionID ?? context.sessionID)
@@ -450,6 +514,52 @@ export default Plugin.define({
       })
     })
   },
+})
+
+/**
+ * What the user set in Settings › Session groups, in the plugin's storage, with writes applied one at a time. Every
+ * copy of the plugin keeps them in memory for the tools, which are added without waiting, and reads them again with
+ * `refresh` when another copy may have changed them.
+ */
+function createOptions(ctx: Context) {
+  let queue: Promise<unknown> = Promise.resolve()
+  let current: StoredOptions = { disabledTools: [] }
+  const load = async (): Promise<StoredOptions> => {
+    const value = await ctx.storage.get(OPTIONS_KEY)
+    const disabled = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>).disabledTools : undefined
+    return { disabledTools: Array.isArray(disabled) ? disabled.filter((name): name is string => typeof name === "string") : [] }
+  }
+  const same = (a: StoredOptions, b: StoredOptions) =>
+    a.disabledTools.length === b.disabledTools.length && a.disabledTools.every((name) => b.disabledTools.includes(name))
+  return {
+    current: () => current,
+    /** Reads them again. True when they changed since they were last read here. */
+    async refresh(): Promise<boolean> {
+      const next = await load()
+      if (same(next, current)) return false
+      current = next
+      return true
+    },
+    update(mutate: (draft: StoredOptions) => void): Promise<void> {
+      const run = queue.then(async () => {
+        const draft = await load()
+        mutate(draft)
+        await ctx.storage.set(OPTIONS_KEY, draft)
+        current = draft
+      })
+      queue = run.catch(() => undefined)
+      return run
+    },
+  }
+}
+
+const optionsOf = (stored: StoredOptions): Options => ({
+  tools: TOOLS.map((tool) => ({
+    name: toolName(tool.name),
+    title: tool.title,
+    description: tool.description,
+    enabled: !stored.disabledTools.includes(toolName(tool.name)),
+  })),
 })
 
 /**

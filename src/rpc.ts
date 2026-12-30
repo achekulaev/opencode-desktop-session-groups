@@ -14,6 +14,13 @@ const groupShape = object(
 
 const paths = { type: "array", items: { type: "string" } }
 
+const toolShape = object(
+  { name: { type: "string" }, title: { type: "string" }, description: { type: "string" }, enabled: { type: "boolean" } },
+  ["name", "title", "description", "enabled"],
+)
+
+const optionsShape = object({ tools: { type: "array", items: toolShape } }, ["tools"])
+
 /** What the server part keeps about each group, and the methods the sidebar edits it with. */
 export const SessionGroups = Rpc.define({
   id: "session-groups",
@@ -53,6 +60,14 @@ export const SessionGroups = Rpc.define({
       input: object({}),
       output: object({ version: { type: "string" } }),
     },
+    options: {
+      input: object({}),
+      output: optionsShape,
+    },
+    configure: {
+      input: object({ tools: object({ enable: paths, disable: paths }) }),
+      output: optionsShape,
+    },
   },
   events: {
     changed: { schema: { type: "object", additionalProperties: false } },
@@ -70,6 +85,19 @@ export interface GroupDefinition {
   readonly context?: string
   /** When the group was archived. */
   readonly archived?: number
+}
+
+/** One of the agent tools, as Settings › Session groups lists it. Agents don't see a tool that's off. */
+export interface ToolOption {
+  /** The tool's name as agents call it, such as `session_groups_list`. */
+  readonly name: string
+  readonly title: string
+  readonly description: string
+  readonly enabled: boolean
+}
+
+export interface Options {
+  readonly tools: readonly ToolOption[]
 }
 
 export interface GroupList {
