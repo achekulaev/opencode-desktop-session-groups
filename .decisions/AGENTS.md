@@ -7,6 +7,7 @@ one way and not another. Read this index when a session starts, then only the de
 | Decision | Read it when |
 | --- | --- |
 | [Desktop 2.6.1 rewrite](desktop-2-6-1-rewrite.md) | Working anywhere in `gui/`, or wondering why there's no Electron or `.tsx` code |
+| [Where the section sits](sidebar-position.md) | Moving the section in the sidebar, using `sidebar.header`, or Desktop has a new version |
 | [Checking a change in the app](checking-changes-in-the-app.md) | Any change to what the section shows, before telling the user it works |
 | [Plugin icons in list rows](plugin-icons-in-list-rows.md) | Using an icon from `gui/icons/`, or an icon draws as a plain closed folder |
 | [Menu icons draw from Desktop 2.6.6](menu-icons.md) | Changing a menu, adding a submenu, or a menu shows no icons or a tick |
