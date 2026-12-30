@@ -169,7 +169,7 @@ function load(options) {
             Tabs: { List: () => [], Open: () => "tab", Close() {} },
             Composer: { Model: () => null, Focus() {} },
             Menu: { OpenAsync: async () => null },
-            App: { Locale: () => "en" },
+            App: { Locale: () => "en", Version: "2.6.7" },
             Workspace: { PickDirectoryAsync: async () => null },
             Layout: { Narrow: () => false, Focus() {} },
             Sessions: { Routed: () => null, RoutedChanged: signal(), Get: () => null },

@@ -49,11 +49,29 @@ const GROUP_DRAG = "group\n";
 /** Keys the Archive view folds its groups and servers with start with this, apart from the active list's. */
 const ARCHIVE_KEY = "\u0000archive";
 
+/**
+ * The version is `wanted` or newer, as `2.7.0` and `2.7.0-beta.1` are 2.7.0 or newer. False when it's unknown.
+ * @param {string | undefined} version @param {string} wanted
+ */
+function versionAtLeast(version, wanted) {
+    const parts = (/** @type {string} */ text) => (text.match(/^\d+(\.\d+)*/) || [""])[0].split(".").map(Number);
+    if (!version || !/^\d/.test(version)) return false;
+    const have = parts(version);
+    const need = parts(wanted);
+    for (let at = 0; at < need.length; at++) {
+        const part = have[at] || 0;
+        if (part !== need[at]) return part > need[at];
+    }
+    return true;
+}
+
 const FRAME = Object.freeze({
     direction: "row",
     w: "full",
     h: ROW,
-    pl: 4,
+    // Lines a top-level row's icon up with the app's own sidebar icons over the section, New session and the rest,
+    // centre to centre (measured 2026-12-30, Desktop 2.7.0).
+    pl: 9,
     pr: 6,
     gap: 6,
     align: "center",
@@ -78,6 +96,8 @@ const COUNT_SLOT = Object.freeze({ w: COUNT.h, h: COUNT.h, center: true, shrink:
 const COUNT_TEXT = Object.freeze({ size: 11, lineHeight: 18, tabular: true, noWrap: true });
 const HANDLE = Object.freeze({ w: 16, h: 20, shrink: false, cursor: "grab" });
 const HANDLE_BOX = Object.freeze({ w: 16, h: 20, center: true });
+/** The rule over the section's height, with the line at its top: the section's gap under it makes up the rest. */
+const TOP_RULE = 11;
 const DOT = Object.freeze({ w: 7, h: 7, radius: 3.5 });
 const IDLE = Object.freeze({ w: 6, h: 6, radius: 3, fill: "text-faint", opacity: 0.35 });
 /** A dot's pulse while background work runs on after the agent is done: down to almost gone and back. */
@@ -207,6 +227,11 @@ function createSidebar(ctx, deps) {
     const Menu = ctx.GetService("Menu");
     const App = ctx.GetService("App");
     const notify = () => changed.Fire();
+    /**
+     * From Desktop 2.7.0 the app's own rows, New session, Home and the rest, sit above the section, so a rule sets it
+     * apart from them too (the user asked, 2026-12-30). See .decisions/sidebar-position.md.
+     */
+    const ruleOnTop = versionAtLeast(App.Version, "2.7.0");
 
     // ---- What the list shows, besides the data ---------------------------------------------------------------------
 
@@ -1458,7 +1483,8 @@ function createSidebar(ctx, deps) {
 
     /** @param {Row} row */
     function noteRow(row) {
-        return ui.row(slot(row), { pl: 26, pr: 8, align: "center" }, [ui.text(row.text, NOTE_TEXT, { help: row.text })]);
+        // Its text starts where the titles do, after the slot.
+        return ui.row(slot(row), { pl: FRAME.pl + SLOT.w + FRAME.gap, pr: 8, align: "center" }, [ui.text(row.text, NOTE_TEXT, { help: row.text })]);
     }
 
     /** @param {Row} row */
@@ -1492,7 +1518,7 @@ function createSidebar(ctx, deps) {
      * @param {number} total
      */
     function archiveHeading(total) {
-        return ui.row({ key: "sg-archive-head", w: "full", h: ROW, pl: 4, gap: 6, align: "center" }, compact([
+        return ui.row({ key: "sg-archive-head", w: "full", h: ROW, pl: FRAME.pl, gap: 6, align: "center" }, compact([
             ui.icon("archive", { size: 16, color: "icon-weak" }),
             ui.text("Archived", Object.assign({}, NAME, { color: /** @type {Color} */ ("text-chrome") })),
             total > 0 ? countBadge(total, false) : null,
@@ -1671,7 +1697,9 @@ function createSidebar(ctx, deps) {
         const target = actions.target();
         const archived = actions.showArchived();
         const searchHint = archived ? "Search archived sessions and groups" : "Search sessions and groups";
-        return ui.row({ key: "sg-toolbar", w: "full", gap: 2, align: "center" }, [
+        // Under the line over the section, from 2.7.0, the field has as much room below it, down to the first row's
+        // icon, as above it, up to the line (the user's choice, measured 2026-12-30, Desktop 2.7.0).
+        return ui.row({ key: "sg-toolbar", w: "full", gap: 2, align: "center", mb: ruleOnTop ? 3 : 0 }, [
             ui.field({
                 key: SEARCH_KEY,
                 editor: search,
@@ -1684,6 +1712,9 @@ function createSidebar(ctx, deps) {
                 grow: 1,
                 shrink: true,
                 minW: 0,
+                // Its border lines up with the rows' icons, and the app's over the section, at 23 points (the user's
+                // choice, measured 2026-12-30, Desktop 2.7.0).
+                ml: 9,
                 mr: 2,
             }),
             tool({
@@ -1856,6 +1887,14 @@ function createSidebar(ctx, deps) {
     }
 
     /**
+     * The rule over the section, as the one under its list looks at rest. It can't be dragged: the app's rows above it
+     * keep their height. It sits at the top of its box, which with the section's gap under it sets the space down to
+     * the search field. See .decisions/sidebar-position.md.
+     */
+    const topRule = () =>
+        ui.col({ key: "sg-top-rule", w: "full", h: TOP_RULE, role: "none" }, [ui.divider({ w: "full", color: "border-weak" })]);
+
+    /**
      * Places the line under the list for rows that are `total` tall. Rows that grow first take the empty space above
      * the line, then push the line down, at most to `HEIGHT.grow`. Rows that shrink bring a pushed line back up,
      * never above where the user left it, and then leave empty space above it. Rows that load don't move it.
@@ -1951,10 +1990,14 @@ function createSidebar(ctx, deps) {
          * @param {View} view
          */
         render: (view) =>
-            ui.col({ key: "sg-section", w: "full", gap: 6 }, [
-                view.Memo("sg-toolbar", `${changed.Version()}:${search.Version()}:${view.dark}`, toolbar),
-                view.Memo("sg-body", `${changed.Version()}:${hover.Version()}:${countdown.Version()}:${beat.Version()}:${view.dark}:${!!view.reducedMotion}`, () => section(view)),
-            ]),
+            ui.col(
+                { key: "sg-section", w: "full", gap: 6 },
+                compact([
+                    ruleOnTop && topRule(),
+                    view.Memo("sg-toolbar", `${changed.Version()}:${search.Version()}:${view.dark}`, toolbar),
+                    view.Memo("sg-body", `${changed.Version()}:${hover.Version()}:${countdown.Version()}:${beat.Version()}:${view.dark}:${!!view.reducedMotion}`, () => section(view)),
+                ]),
+            ),
         /** Puts the keyboard in the search field. */
         focusSearch: () => search.Focus(),
         /** Types into the search field, as demo scenes do. @param {string} text */
@@ -2019,4 +2062,4 @@ function createHeader(ctx, deps) {
     return { render, find };
 }
 
-module.exports = { createSidebar, createHeader };
+module.exports = { createSidebar, createHeader, versionAtLeast };

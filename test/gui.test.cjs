@@ -813,6 +813,34 @@ function dragLine(host, height) {
     grip.props.onDrag({ phase: "up" });
 }
 
+test("from Desktop 2.7.0 a line that can't be dragged sits over the section, with room under the search field; on any version the field and rows line up with the app's icons", async () => {
+    const rule = (/** @type {any} */ host) => find(host.section().root, (item) => item.props && item.props.key === "sg-top-rule");
+    const toolbar = (/** @type {any} */ host) => find(host.section().root, (item) => item.props && item.props.key === "sg-toolbar");
+    const field = (/** @type {any} */ host) => find(host.section().root, (item) => item.type === "field");
+    const before = load({ demo: "overview" });
+    await flush();
+    assert.equal(rule(before), undefined, "Desktop 2.6.7 draws the section at the top of the sidebar");
+    assert.equal(toolbar(before).props.mb, 0, "nor the space under the field that goes with it");
+    // On every version, the search field and the rows' icons line up with the app's own icons.
+    assert.equal(field(before).props.ml, 9);
+    assert.equal(find(groupRowOf(before, "Research"), (item) => item.type === "frame").props.pl, 9);
+    for (const version of ["2.7.0", "2.7.0-beta.1", "2.8.1", "3.0.0"]) {
+        const host = load({ demo: "overview", services: { App: { Locale: () => "en", Version: version } } });
+        await flush();
+        const top = rule(host);
+        assert.ok(top, version);
+        assert.equal(host.section().root.children[0].props.key, "sg-top-rule", "first, over the toolbar");
+        assert.ok(!top.props.onDrag && !top.props.onHover && !top.props.cursor, "it can't be dragged");
+        assert.equal(find(top, (item) => item.type === "divider").props.color, "border-weak");
+        assert.equal(toolbar(host).props.mb, 3);
+        assert.equal(field(host).props.ml, 9);
+    }
+    const { versionAtLeast } = require("../gui/sidebar.js");
+    for (const version of ["2.6.7", "2.6.10", "1.9.9", "", "dev"]) assert.equal(versionAtLeast(version, "2.7.0"), false, version);
+    assert.equal(versionAtLeast(undefined, "2.7.0"), false);
+    assert.equal(versionAtLeast("2.10.0", "2.7.0"), true);
+});
+
 /** Presses the row that starts with `title`. @param {any} host @param {string} title */
 function pressRow(host, title) {
     const { rows } = host.section();
