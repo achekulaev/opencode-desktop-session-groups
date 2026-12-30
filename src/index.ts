@@ -2,7 +2,7 @@ import { homedir } from "node:os"
 import { isAbsolute, resolve } from "node:path"
 import { stat } from "node:fs/promises"
 import { Plugin } from "@opencode/plugin"
-import type { SessionInfo } from "@opencode/client"
+import type { JobInfo, SessionInfo } from "@opencode/client"
 import {
   activityTime,
   archivedBy,
@@ -41,7 +41,7 @@ const TOOLS = [
   { name: "create", title: "Start sessions", description: "Starts a session in a group, which can begin work on a first message at once." },
   { name: "move", title: "Move sessions", description: "Moves a session into a group, creating the group if needed." },
   { name: "remove", title: "Take sessions out of groups", description: "Takes a session out of its group, so it's listed under Ungrouped." },
-  { name: "archive", title: "Archive sessions", description: "Archives a session, stopping what it runs, or restores it." },
+  { name: "archive", title: "Archive sessions", description: "Archives a session, or restores it. Asks you first when that stops work still running." },
 ] as const
 
 type ToolName = (typeof TOOLS)[number]["name"]
@@ -71,6 +71,7 @@ export default Plugin.define({
     const latest = createLatest()
     const optionStore = createOptions(ctx)
     await optionStore.refresh().catch((error: unknown) => console.error("session-groups: could not read the settings", error))
+    const jobs = createJobs(ctx)
 
     void migrateLegacyGroups(ctx).catch((error: unknown) => console.error("session-groups: migration failed", error))
 
@@ -256,6 +257,39 @@ export default Plugin.define({
       void restoreOnPrompt(request.sessionID).catch((error: unknown) =>
         console.error("session-groups: could not restore the session from the archive", error),
       )
+    })
+
+    /**
+     * What archiving the session would stop, as its confirmation says it, or undefined when nothing goes on in it: its
+     * agent, the subagents under it that run and the background jobs they all own. The call that asks, its session
+     * and the sessions above it don't count: they run because of the call.
+     */
+    const workIn = async (root: SessionInfo, caller: string) => {
+      const calling = new Set<string>()
+      for (let id: string | undefined = caller, depth = 0; id && depth < 20; depth++) {
+        calling.add(id)
+        id = (await ctx.session.get({ sessionID: id })).parentID
+      }
+      const tree = await sessionTree(ctx, root)
+      const inTree = new Set(tree.map((info) => info.id))
+      const owned = jobs.running().filter((job) => inTree.has(job.sessionID) && !(job.kind === "subagent" && calling.has(job.childSessionID)))
+      const subagents = new Set(tree.filter((info) => info.id !== root.id && !calling.has(info.id) && runs(info)).map((info) => info.id))
+      for (const job of owned) if (job.kind === "subagent") subagents.add(job.childSessionID)
+      return describeWork(title(root), {
+        agent: !calling.has(root.id) && runs(root),
+        subagents: subagents.size,
+        shells: owned.filter((job) => job.kind === "shell").length,
+        other: owned.filter((job) => job.kind !== "shell" && job.kind !== "subagent").length,
+      })
+    }
+
+    // OpenCode allows an action no rule names, so archiving a session with work going on would never ask. It asks
+    // unless a rule denies it. The prompt offers no Allow always (`save: []`), as this would ask again anyway.
+    await ctx.permission.hook("evaluate", (evaluation) => {
+      const stops = evaluation.metadata?.stops
+      if (evaluation.action !== toolName("archive") || typeof stops !== "string") return
+      if (evaluation.effect === "allow") evaluation.effect = "ask"
+      if (evaluation.effect === "ask") evaluation.message ??= stops
     })
 
     await ctx.tool.transform((editor) => {
@@ -489,7 +523,7 @@ export default Plugin.define({
       if (on("archive")) editor.add({
         name: "archive",
         description:
-          "Archive an OpenCode session, or restore it with archived: false. An archived session leaves the app's sidebar but keeps its session group. Restoring a session in an archived group restores the group too. Nothing is deleted. While the desktop app is open, archiving stops what the session runs: its agent, its subagents and their background commands. Archiving the current session stops this reply too, so do it last.",
+          "Archive an OpenCode session, or restore it with archived: false. An archived session leaves the app's sidebar but keeps its session group. Restoring a session in an archived group restores the group too. Nothing is deleted. While the desktop app is open, archiving stops what the session runs: its agent, its subagents and their background commands. When any of that still runs, the user is asked to confirm first, and where nobody can answer, such as in opencode run, archiving is refused. Archiving the current session stops this reply too, so do it last.",
         input: {
           type: "object",
           properties: {
@@ -507,14 +541,92 @@ export default Plugin.define({
           const info = await ctx.session.get({ sessionID: id })
           if ((info.time.archived !== undefined) === archived)
             return { content: `${title(info)} is already ${archived ? "archived" : "not archived"}.` }
+          const stops = archived ? await workIn(info, context.sessionID) : undefined
+          // Waits for the user's answer. OpenCode refuses it where nobody can answer: `opencode run` rejects it unless
+          // run with --auto, which approves what no rule denies.
+          if (stops)
+            await ctx.permission.assert({
+              sessionID: context.sessionID,
+              agent: context.agent,
+              action: toolName("archive"),
+              resources: [id],
+              save: [],
+              metadata: { stops, input: { sessionID: id } },
+              source: { type: "tool", messageID: context.messageID, id: context.id },
+            })
           await ctx.session.update({ sessionID: id, archived })
           if (!archived) await bringBack(readGroup(info.metadata))
           return { content: `${archived ? "Archived" : "Restored"} ${title(info)}.` }
         },
       })
     })
+
+    return () => jobs.stop()
   },
 })
+
+/**
+ * The background jobs running on the server, such as shell commands and background subagents, as its events tell of
+ * them. The plugin's API can't list them, but every copy of the plugin gets the events of every folder, so each copy
+ * keeps its own list. It starts empty: a job that started before the copy loaded is missing until its next event.
+ */
+function createJobs(ctx: Context) {
+  const running = new Map<string, JobInfo>()
+  const stopped = new AbortController()
+  void (async () => {
+    while (!stopped.signal.aborted) {
+      try {
+        for await (const event of ctx.event.subscribe({ types: ["experimental.job.updated"], signal: stopped.signal })) {
+          if (event.type !== "experimental.job.updated") continue
+          const job = event.data.info
+          if (job.status === "running") running.set(job.id, job)
+          else running.delete(job.id)
+        }
+      } catch (error) {
+        if (stopped.signal.aborted) return
+        console.error("session-groups: lost the server's job events", error)
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5000))
+    }
+  })()
+  return {
+    running: () => Array.from(running.values()),
+    stop: () => stopped.abort(),
+  }
+}
+
+/** The session's agent runs: it started since it last went idle. Waiting for an answer is running too. */
+const runs = (info: SessionInfo) => info.time.busy !== undefined && (info.time.idle === undefined || info.time.busy > info.time.idle)
+
+/** The session and every session under it, such as its subagents' and theirs, up to 500. */
+async function sessionTree(ctx: Context, root: SessionInfo): Promise<SessionInfo[]> {
+  const tree = [root]
+  for (let at = 0; at < tree.length && tree.length < 500; at++) {
+    const parent = tree[at]!.id
+    let page = await ctx.session.list({ parentID: parent, limit: PAGE_SIZE })
+    for (;;) {
+      for (const info of page.data) if (info.parentID === parent) tree.push(info)
+      const cursor = page.cursor.next
+      if (!cursor || page.data.length === 0) break
+      page = await ctx.session.list({ cursor, limit: PAGE_SIZE })
+    }
+  }
+  return tree
+}
+
+/** What archiving the session `name` stops, such as `"Fix login" is still running: archiving it stops its agent and a shell command.` */
+function describeWork(name: string, work: { agent: boolean; subagents: number; shells: number; other: number }) {
+  const count = (n: number, one: string, many: string) => (n === 0 ? [] : [n === 1 ? one : `${n} ${many}`])
+  const parts = [
+    ...(work.agent ? ["its agent"] : []),
+    ...count(work.subagents, "a subagent", "subagents"),
+    ...count(work.shells, "a shell command", "shell commands"),
+    ...count(work.other, "a background job", "background jobs"),
+  ]
+  if (parts.length === 0) return undefined
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`
+  return `${name} ${work.agent ? "is still running" : "still has work running"}: archiving it stops ${list}.`
+}
 
 /**
  * What the user set in Settings › Session groups, in the plugin's storage, with writes applied one at a time. Every

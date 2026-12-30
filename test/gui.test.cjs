@@ -251,6 +251,8 @@ function liveServer(extra = {}, options = {}) {
             }
             if (path.startsWith("/api/session?")) return ok({ data: [], cursor: {} });
             if (path === "/api/session/active") return ok({ data: {} });
+            if (/^\/api\/session\/[^/]+\/message\?/.test(path)) return ok({ data: [], cursor: {} });
+            if (method === "DELETE" && /^\/api\/session\/[^/]+$/.test(path)) return { ok: true, status: 204, text: "" };
             const id = /^\/api\/session\/([^/?]+)/.exec(path);
             if (id && method === "GET" && !path.includes("/form")) return ok({ data: sessions[id[1]] });
             if (path.includes("/form")) return ok({ data: [] });
@@ -803,6 +805,108 @@ test("Archive group names the sessions inside that still run, and archiving stop
     assert.ok(server.requests.some((request) => request.method === "POST" && request.path === "/api/experimental/job/sh_1/cancel?quiet=true"));
 });
 
+/**
+ * The live server with a Dialog that answers `answer.value` and keeps what it asked, and the session menu of the row
+ * whose line starts with a title.
+ * @param {ReturnType<typeof liveServer>} server
+ */
+function askingHost(server) {
+    const menu = menus();
+    /** @type {any[]} */
+    const asked = [];
+    const answer = { value: false };
+    const host = load({
+        services: Object.assign(server.services, {
+            Menu: menu.Menu,
+            Dialog: {
+                Open() {},
+                Close() {},
+                IsOpen: () => false,
+                ConfirmAsync: async (/** @type {any} */ spec) => {
+                    asked.push(spec);
+                    return answer.value;
+                },
+                PromptAsync: async () => null,
+                SelectAsync: async () => null,
+            },
+        }),
+    });
+    /** Opens the menu of the session titled `title`, with Option held when `alt`, and picks `pick`. @param {string} title @param {string} pick @param {boolean} [alt] */
+    const pickIn = async (title, pick, alt) => {
+        const { rows } = host.section();
+        const row = rows[lines(rows).findIndex((line) => line.startsWith(title))];
+        menu.pick.title = pick;
+        await find(row, (item) => item.type === "frame").props.onContextMenu({ x: 0, y: 0, alt: !!alt });
+        await flush();
+        return menu.opened().items.map((/** @type {any} */ item) => item.title || "-");
+    };
+    return { host, asked, answer, pickIn };
+}
+
+test("archiving a session that runs, waits for an answer or has background work asks first, and stops it all once confirmed", async () => {
+    const server = liveServer();
+    const { asked, answer, pickIn } = askingHost(server);
+    await flush();
+    const archives = () => server.requests.filter((request) => request.method === "PATCH" && request.body.archived === true).map((request) => request.path);
+
+    // Nothing goes on in it: it archives at once.
+    assert.ok((await pickIn("Explore the code", "Archive")).includes("Archive"));
+    assert.deepEqual([asked.length, archives()], [0, ["/api/session/ses_2"]]);
+
+    server.events["session."].Fire({ type: "session.execution.started", data: { sessionID: "ses_1" }, serverId: "local" });
+    await flush();
+    assert.ok((await pickIn("Fix the login bug", "Archive…")).includes("Archive…"), "the menu says it asks");
+    assert.equal(asked.length, 1);
+    assert.deepEqual([asked[0].title, asked[0].confirmLabel], ['Archive session "Fix the login bug"?', "Stop and archive"]);
+    assert.equal(
+        asked[0].body,
+        "“Fix the login bug” is still running. Archiving it stops everything it runs: its agent, its subagents and their background work. You can restore the session later, from the Archive view.",
+    );
+    assert.deepEqual(archives(), ["/api/session/ses_2"], "cancelled, it stays");
+    assert.ok(!server.requests.some((request) => request.path === "/api/session/ses_1/interrupt"));
+
+    answer.value = true;
+    await pickIn("Fix the login bug", "Archive…");
+    assert.deepEqual(archives(), ["/api/session/ses_2", "/api/session/ses_1"]);
+    assert.ok(server.requests.some((request) => request.method === "POST" && request.path === "/api/session/ses_1/interrupt"));
+});
+
+test("a session whose agent is done but whose background work runs asks before it's archived too", async () => {
+    const server = liveServer();
+    server.jobs.push({ id: "sh_1", sessionID: "ses_1", kind: "shell", status: "running", title: "npm run dev", time: { started: Date.now() } });
+    const { asked, pickIn } = askingHost(server);
+    await flush();
+    await pickIn("Fix the login bug", "Archive…");
+    assert.equal(asked.length, 1);
+    assert.match(asked[0].body, /^“Fix the login bug” still has background work running\. Archiving it stops everything it runs/);
+    assert.ok(!server.requests.some((request) => request.method === "PATCH"), "cancelled, it stays");
+});
+
+test("deleting a session with work going on says the work stops, even one that looks empty", async () => {
+    const now = Date.now();
+    const server = liveServer({
+        ses_3: { id: "ses_3", title: "Just started", time: { created: now - 1000 }, location: { directory: "/Users/me" }, tokens: { input: 0, output: 0 } },
+    });
+    const { asked, answer, pickIn } = askingHost(server);
+    await flush();
+    // A new session is deleted at once, without asking.
+    assert.deepEqual((await pickIn("Just started", "Delete")).slice(-1), ["Delete"]);
+    assert.equal(asked.length, 0);
+    assert.ok(server.requests.some((request) => request.method === "DELETE" && request.path === "/api/session/ses_3"));
+
+    server.events["session."].Fire({ type: "session.execution.started", data: { sessionID: "ses_1" }, serverId: "local" });
+    await flush();
+    answer.value = true;
+    await pickIn("Fix the login bug", "Delete…", true);
+    assert.equal(asked.length, 1);
+    assert.deepEqual([asked[0].confirmLabel, asked[0].destructive], ["Stop and delete", true]);
+    assert.equal(
+        asked[0].body,
+        "“Fix the login bug” is still running. Deleting it stops everything it runs. The session, its messages and its subagent sessions are deleted for good. This can't be undone.",
+    );
+    assert.ok(server.requests.some((request) => request.method === "DELETE" && request.path === "/api/session/ses_1"));
+});
+
 /** How tall the rows are, as the list lays them out: each holds the space above it. @param {any[]} rows */
 const rowsHeight = (rows) => rows.reduce((sum, row) => sum + row.props.h, 0);
 
@@ -1351,14 +1455,15 @@ test("a session's menu in the Unread group has Jump to group in Move to group's 
     const title = "Upgrade React Native to 0.76";
     assert.equal(at(host.section().rows, title, false), -1);
     pick = "Jump to group";
-    assert.deepEqual(await menu(title, true), ["Mark as unread", "Rename…", "-", "Jump to group", "-", "Archive"]);
+    // It runs, so archiving it asks first.
+    assert.deepEqual(await menu(title, true), ["Mark as unread", "Rename…", "-", "Jump to group", "-", "Archive…"]);
     let { rows, list } = host.section();
     const row = at(rows, title, false);
     assert.ok(row >= 0, "its group opens");
     assert.equal(list.props.scrollToIndex, row, "and the list scrolls to it");
     // There, it moves as it did.
     pick = "";
-    assert.deepEqual(await menu(title, false), ["Mark as unread", "Rename…", "-", "Move to group…", "-", "Archive"]);
+    assert.deepEqual(await menu(title, false), ["Mark as unread", "Rename…", "-", "Move to group…", "-", "Archive…"]);
 
     // A session in no group jumps to Ungrouped, opening it.
     const loose = "Regex for UK postcodes";

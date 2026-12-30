@@ -93,6 +93,14 @@ function createServerActions(shared, server, prefs) {
     /** The session runs, waits for an answer or has background work running. @param {SessionEntry} entry */
     const goingOn = (entry) => server.working(entry.id) || server.asking(entry.id) || server.background(entry.id);
 
+    /** What archiving or deleting the session's confirmation says goes on in it. @param {SessionEntry} entry */
+    function goingOnText(entry) {
+        const name = `“${entry.title}”`;
+        if (server.asking(entry.id)) return `${name} is waiting for your answer.`;
+        if (server.working(entry.id)) return `${name} is still running.`;
+        return `${name} still has background work running.`;
+    }
+
     /** The server's sessions and groups have loaded, so the groups it has are known. */
     const loaded = () => index.status() === "ready" && settings.loaded();
 
@@ -457,14 +465,15 @@ function createServerActions(shared, server, prefs) {
     }
 
     /**
-     * Deletes the session for good, with its subagent sessions. An empty one goes at once; any other after the user
-     * confirms.
+     * Deletes the session for good, with its subagent sessions. An empty one with nothing going on goes at once; any
+     * other after the user confirms. Deleting stops what it runs, and the confirmation says so while it runs.
      * @param {string} id
      */
     async function deleteSession(id) {
         const entry = index.get(id);
+        const busy = !!entry && goingOn(entry);
         // The server has the last word: a session can hold messages without a run, such as a shell command's.
-        let empty = !!(entry && entry.empty);
+        let empty = !busy && !!(entry && entry.empty);
         if (empty)
             try {
                 empty = !(await server.hasContent(id));
@@ -474,8 +483,8 @@ function createServerActions(shared, server, prefs) {
         if (!empty) {
             const ok = await Dialog.ConfirmAsync({
                 title: `Delete "${(entry && entry.title) || "this session"}"?`,
-                body: "The session, its messages and its subagent sessions are deleted for good. This can't be undone.",
-                confirmLabel: "Delete session",
+                body: `${entry && busy ? `${goingOnText(entry)} Deleting it stops everything it runs. ` : ""}The session, its messages and its subagent sessions are deleted for good. This can't be undone.`,
+                confirmLabel: busy ? "Stop and delete" : "Delete session",
                 destructive: true,
             });
             if (!ok) return;
@@ -511,6 +520,24 @@ function createServerActions(shared, server, prefs) {
     }
 
     /**
+     * Archives the session. While it runs, waits for an answer or has background work running, the user confirms
+     * first: archiving stops all of it, as every archived session's work stops (`stopArchived` in `server.js`).
+     * @param {string} id
+     */
+    async function archiveSession(id) {
+        const entry = index.get(id);
+        if (entry && goingOn(entry)) {
+            const ok = await Dialog.ConfirmAsync({
+                title: `Archive session "${entry.title}"?`,
+                body: `${goingOnText(entry)} Archiving it stops everything it runs: its agent, its subagents and their background work. You can restore the session later, from the Archive view.`,
+                confirmLabel: "Stop and archive",
+            });
+            if (!ok) return;
+        }
+        await setArchived(id, true);
+    }
+
+    /**
      * Archives the group with its subgroups, and every session in them, after the user confirms. Sessions inside that
      * run, wait for an answer or have background work stop, as every archived session does; the confirmation names them.
      * @param {string} path
@@ -521,7 +548,7 @@ function createServerActions(shared, server, prefs) {
         const name = groups.nameOf(path);
         const live = inGroup(path).filter((entry) => !entry.archived);
         if (live.length > 0) {
-            const busy = live.filter((entry) => server.working(entry.id) || server.asking(entry.id) || server.background(entry.id));
+            const busy = live.filter(goingOn);
             const ok = await Dialog.ConfirmAsync({
                 title: `Archive ${name}${on()}?`,
                 body: `The group, its subgroups and the ${groups.plural(live.length, "session", "sessions")} inside are archived, and their tabs close.${stopping(busy)} You can restore the group later, then restore each session you want back from its own menu.`,
@@ -643,6 +670,9 @@ function createServerActions(shared, server, prefs) {
         move,
         moveWithPicker,
         setArchived,
+        archiveSession,
+        /** The session runs, waits for an answer or has background work: archiving or deleting it asks first. @param {string} id */
+        goingOn: (id) => server.working(id) || server.asking(id) || server.background(id),
         expandTo,
         newGroup,
         editGroup,

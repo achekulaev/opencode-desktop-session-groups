@@ -173,16 +173,19 @@ the section still lists that server's sessions in their groups, but it can't cre
 - **Archive:** **Archive** in a session's `⋯` menu takes it out of OpenCode's session list and your active groups, and
   keeps it in the Archive view, in its group. A running session stops, with its subagents and its background work,
   such as shell commands. That goes for any way of archiving while the app is open: **Cmd+Shift+S**, OpenCode's own
-  session list and the `session_groups_archive` tool too. The archive button at the top of the section opens the Archive view:
+  session list and the `session_groups_archive` tool too. While a session runs, waits for your answer or has
+  background work running, its menu says **Archive…** and asks you first, with **Stop and archive**. The archive button at the top of the section opens the Archive view:
   archived sessions and groups in their groups and subgroups, with only the groups that hold something archived, and
   its own collapsed groups. **Back to sessions**, or the archive button again, returns to the active list. An archived
   session's menu also has **Delete…**, which deletes it with its messages and subagent sessions for good, after you
   confirm. Sending a message in an archived session brings it back from the archive.
 - **Delete a new session:** a session you haven't sent anything in yet has **Delete** in its `⋯` menu instead of
-  **Archive**. It deletes the session right away, with no confirmation, because there's nothing in it to lose.
+  **Archive**. It deletes the session right away, with no confirmation, because there's nothing in it to lose. If
+  something already runs in it, it says **Delete…** and asks first.
 - **Delete any session:** hold Option (Alt) as you open a session's menu, by right-clicking it or with its `⋯` button,
   and **Delete…** shows under **Archive**. It deletes the session with its messages and subagent sessions for good,
-  after you confirm. A running session stops first, with its subagents and background commands.
+  after you confirm. A running session stops first, with its subagents and background commands, and the confirmation
+  says so, with **Stop and delete**.
 - **Archive a group:** **Archive group** in a group's `⋯` menu archives the group, its subgroups and every session in
   them, and closes those sessions' tabs. It asks first when the group holds sessions that aren't archived yet, and
   names the ones still running, which stop as they're archived. The Archive view lists archived groups in their
@@ -280,7 +283,7 @@ groups". Tools that act on a session use the current one unless they're given a 
 | `session_groups_create` | Creates a session in a group, optionally with a first message it starts working on. It uses the calling session's model and the group's default folder, unless it's given a `directory`. |
 | `session_groups_move` | Moves a session to a group, creating the group if needed. |
 | `session_groups_remove` | Takes a session out of its group. |
-| `session_groups_archive` | Archives a session, or restores it with `archived: false`. Restoring a session in an archived group brings the group back too. While the app is open, archiving stops what the session runs, as **Archive** does. |
+| `session_groups_archive` | Archives a session, or restores it with `archived: false`. Restoring a session in an archived group brings the group back too. While the app is open, archiving stops what the session runs, as **Archive** does. When something still runs in the session, OpenCode asks you to allow it first; in `opencode run` and automations, where nobody can answer, the archive is refused, unless `opencode run --auto` approves it. |
 
 The tools read and write the same data as the section, so it updates as soon as the agent changes something. A
 subagent's session belongs to its parent session's group.

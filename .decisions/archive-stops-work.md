@@ -26,6 +26,32 @@ needs no stop of its own ([The session menu](session-menu.md)). Found with `stri
   button says **Stop and archive** (`stopping` and `archiveGroup` in `gui/actions.js`).
 - **The agent archiving its own session** is stopped mid-reply. The tool's description tells it to do that last.
 
+## Confirmation while work goes on
+
+2026-12-30. The user's choice: archiving or deleting a session that runs, waits for an answer or has background work
+running asks first, and a request nobody can answer is refused.
+
+- **In the section:** a session's menu says **Archive…** and **Delete…** while `goingOn` is true (`gui/actions.js`,
+  the same test as the spinner, question mark and pulsing dot), and `archiveSession` and `deleteSession` confirm with
+  **Stop and archive** or **Stop and delete**. A new session that already runs is no longer deleted without asking.
+  **Cmd+Shift+S** and OpenCode's own session list don't go through the section, so they don't ask.
+- **The tool:** `session_groups_archive` calls `ctx.permission.assert` with the action `session_groups_archive` when
+  `workIn` (`src/index.ts`) finds something that archiving would stop, with `metadata.stops` saying what. The calling
+  session and the sessions above it don't count, since they run because of the call. Approved, it archives; refused, the
+  call fails with OpenCode's error and nothing changes.
+- **Why a hook too:** OpenCode allows any action no rule names, so `assert` alone would never ask. The `permission`
+  `evaluate` hook turns `allow` into `ask` for that action when `metadata.stops` is set, and keeps a `deny` rule.
+  `save: []` leaves out **Allow always**, which would be saved for a later archive that this asks for again anyway.
+- **Where nobody can answer** OpenCode refuses it itself: `opencode run` rejects every permission prompt ("This
+  non-interactive run cannot ask the user for permission…") unless it runs with `--auto`, which approves what no rule
+  denies. Automations get "needs approval, and nobody is present to give it" (`@opencode/Permission/Unattended` in
+  the bundle). Checked with `opencode run` on 2026-12-30: the agent started `sleep 600`, then the archive of its own
+  session was refused. In the app, the user saw the prompt and allowing it archived the session.
+- **Background jobs:** the plugin's API has no job list, so `createJobs` keeps one from `experimental.job.updated`
+  events. A copy of the server part gets the events of every folder: the copy for this plugin's folder saw a job in a
+  session in the home folder. A job that started before the copy loaded is missing until its next event. Whether an
+  agent runs comes from `time.busy` being after `time.idle`, as `GET /api/session/active` agreed.
+
 ## If the app changes it
 
 If OpenCode's `Session.archive` starts stopping work itself, `stopArchived` finds nothing to stop and does no harm.

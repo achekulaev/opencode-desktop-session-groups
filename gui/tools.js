@@ -11,7 +11,7 @@ const AGENT_TOOLS = Object.freeze([
     { name: "session_groups_create", title: "Start sessions", description: "Starts a session in a group, which can begin work on a first message at once." },
     { name: "session_groups_move", title: "Move sessions", description: "Moves a session into a group, creating the group if needed." },
     { name: "session_groups_remove", title: "Take sessions out of groups", description: "Takes a session out of its group, so it's listed under Ungrouped." },
-    { name: "session_groups_archive", title: "Archive sessions", description: "Archives a session, stopping what it runs, or restores it." },
+    { name: "session_groups_archive", title: "Archive sessions", description: "Archives a session, or restores it. Asks you first when that stops work still running." },
 ]);
 
 module.exports = { AGENT_TOOLS };

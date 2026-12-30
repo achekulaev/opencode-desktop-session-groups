@@ -1627,6 +1627,8 @@ function createSidebar(ctx, deps) {
      */
     function sessionMenu(server, entry, inUnread, alt) {
         const id = entry.id;
+        // Archiving or deleting a session with work going on stops it, so they ask first.
+        const busy = server.goingOn(id);
         /** @type {MenuLine[]} */
         const lines = [
             server.unread(entry)
@@ -1639,13 +1641,13 @@ function createSidebar(ctx, deps) {
                 : { title: "Move to group…", icon: "outline-square-arrow", run: () => void server.moveWithPicker(id) },
             "separator",
         ];
-        const remove = { title: entry.empty ? "Delete" : "Delete…", icon: /** @type {IconName} */ ("trash"), danger: true, run: () => void server.deleteSession(id) };
+        const remove = { title: entry.empty && !busy ? "Delete" : "Delete…", icon: /** @type {IconName} */ ("trash"), danger: true, run: () => void server.deleteSession(id) };
         if (entry.archived)
             lines.push({ title: "Restore from archive", icon: "outline-undo", run: () => void server.setArchived(id, false) }, "separator", remove);
         // Nothing to keep in a session that never ran, so there's no archiving it.
         else if (entry.empty) lines.push(remove);
         else {
-            lines.push({ title: "Archive", icon: "archive", run: () => void server.setArchived(id, true) });
+            lines.push({ title: busy ? "Archive…" : "Archive", icon: "archive", run: () => void server.archiveSession(id) });
             if (alt) lines.push(remove);
         }
         return lines;
