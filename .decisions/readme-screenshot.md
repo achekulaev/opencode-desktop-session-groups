@@ -26,5 +26,10 @@ heading. The Recent list holds the user's real sessions, so it must stay out. No
   shadow started at x=916 then. On 2026-12-28 the user's sidebar was narrower and the shadow started at x=892, so the
   shot is `-crop 892x2278+0+0`: check where it starts each time.
 - **README:** the `<img>` width is half the image's pixel width, since the screen is at 2× scale.
+- **Desktop 2.7.0** (2026-12-30): the shot starts with the app's own rows, New session to Automations, then the line
+  over the section. Below the line under the list, the app's "Projects" list holds the user's real projects, so crop
+  just under that line. The window was 1209 points tall, and the overview scene's rows showed whole with no drag of
+  the line, so the shot was `-crop 892x2306+0+0`: the line under the list at y=2266, its 2-pixel row of
+  `(227, 229, 230)`, and the "Projects" heading's first ink at y=2345.
 - **Before pushing:** show the user the new image, with `open docs/screenshot.png`, then commit it as `Update the
   README's screenshot`. Turn demo mode off first with `npm run build`.
