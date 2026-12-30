@@ -18,6 +18,8 @@ const node = (type) =>
         if (type === "text" || type === "shimmer" || type === "icon" || type === "rich") content = args.shift();
         for (const arg of args) {
             if (Array.isArray(arg)) children = arg;
+            // A single node, such as `ui.settingsRow`'s control.
+            else if (arg && typeof arg === "object" && typeof arg.type === "string" && "props" in arg && "children" in arg) children = [arg];
             else if (arg && typeof arg === "object") props = Object.assign({}, props, arg);
         }
         for (const child of children) if (!child || typeof child !== "object" || !child.type) throw new Error(`${type}: a child isn't a node`);
@@ -148,6 +150,10 @@ function load(options) {
     const dialogs = [];
     /** @type {any[]} */
     const toasts = [];
+    /** @type {any[]} */
+    const pages = [];
+    /** @type {string[]} */
+    const openedSettings = [];
     const store = new Map();
     /** @type {Record<string, any>} */
     const services = Object.assign(
@@ -171,7 +177,7 @@ function load(options) {
             Menu: { OpenAsync: async () => null },
             App: { Locale: () => "en", Version: "2.6.7" },
             Workspace: { PickDirectoryAsync: async () => null },
-            Layout: { Narrow: () => false, Focus() {} },
+            Layout: { Narrow: () => false, Focus() {}, OpenSettings: (/** @type {string} */ page) => openedSettings.push(page) },
             Sessions: { Routed: () => null, RoutedChanged: signal(), Get: () => null },
             Servers: { List: () => [], Changed: signal(), Current: () => "local" },
             Server: { OnEvent: () => signal(), EncodeUri: encodeURIComponent },
@@ -203,6 +209,7 @@ function load(options) {
         AddSlot: (/** @type {any} */ spec) => slots.push(spec),
         AddCommand: (/** @type {any} */ spec) => commands.push(spec),
         AddDialog: (/** @type {any} */ spec) => dialogs.push(spec),
+        AddSettingsPage: (/** @type {any} */ spec) => pages.push(spec),
     };
     require(path.join(GUI, "init.js")).setup(ctx);
 
@@ -231,7 +238,10 @@ function load(options) {
         return { root, list, rows };
     }
 
-    return { ctx, services, slots, commands, dialogs, toasts, store, view, section };
+    /** Draws Settings › Session groups. */
+    const settingsPage = () => pages.find((page) => page.id === "session-groups").render(view, {});
+
+    return { ctx, services, slots, commands, dialogs, toasts, store, view, section, pages, openedSettings, settingsPage };
 }
 
 /** The first node under `root`, itself included, that `test` accepts. @param {any} root @param {(node: any) => boolean} test @returns {any} */

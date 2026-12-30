@@ -5,6 +5,7 @@ const groups = require("./groups");
 const { initialPrefs, createMemoryPrefs, serverPrefs, UNGROUPED } = require("./prefs");
 const { scenes, agoMs } = require("./scenes");
 const { PACKAGE } = require("./updates");
+const { AGENT_TOOLS } = require("./tools");
 
 const HOUR = 3600000;
 /** The version of the plugin the made-up servers run. */
@@ -296,6 +297,23 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
         refresh() {},
     };
 
+    /** The agent tools turned off on the server. @type {Set<string>} */
+    const toolsOff = new Set(spec.toolsOff || []);
+    const tools = {
+        /** @returns {"idle" | "loading" | "ready" | "old" | "error"} */
+        status: () => (spec.toolSettings === false ? "old" : "ready"),
+        error: () => /** @type {string | undefined} */ (undefined),
+        list: () => AGENT_TOOLS.map((tool) => ({ name: tool.name, title: tool.title, description: tool.description, enabled: !toolsOff.has(tool.name) })),
+        ensure() {},
+        refresh() {},
+        /** @param {string} name @param {boolean} enabled */
+        async set(name, enabled) {
+            if (enabled) toolsOff.delete(name);
+            else toolsOff.add(name);
+            notify();
+        },
+    };
+
     // The sidebar updates its own copy of a session after each change, so there's nothing else to keep.
     const done = async () => {};
     const writer = {
@@ -343,6 +361,7 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
         index,
         subagents,
         settings,
+        tools,
         plugin: createDemoPlugin(plugin && connected ? spec.update : undefined, notify),
         writer,
         /** @param {string} id */

@@ -265,6 +265,7 @@ The command palette lists these under **Session groups**. You can give them shor
 | Move session to group… | Picks a group for the current session, or No group. In the prompt, `/group Work/Client` does the same. |
 | New session group… | Creates a group. |
 | Search session groups | Puts the keyboard in the section's search field. |
+| Session groups settings | Opens **Settings › Session groups**, as **Settings…** in the section's ⋮ menu does. |
 
 ## Agent tools
 
@@ -284,6 +285,11 @@ groups". Tools that act on a session use the current one unless they're given a 
 The tools read and write the same data as the section, so it updates as soon as the agent changes something. A
 subagent's session belongs to its parent session's group.
 
+To keep a tool from agents, turn it off in **Settings › Session groups**, which **Settings…** at the bottom of the
+section's ⋮ menu opens. It lists each server's tools under the server's name, and each server keeps its own. Agents
+stop seeing a tool that's off from their next step on, also in a reply that's under way, in the terminal too. The
+section itself can still do everything the tools do.
+
 `session_groups_create` checks the `session_groups_create` permission before it sends a first message, with the new
 session's folder as the resource. OpenCode allows it by default. To be asked first, add a rule to your
 `opencode.json(c)`:
@@ -301,6 +307,7 @@ session's folder as the resource. OpenCode allows it by default. To be asked fir
 - **Groups, their default folders, their context and which ones are archived** are saved by the plugin's server
   part, so the section and the agent tools share them, and the server adds the context to each model request. Each
   server keeps its own groups.
+- **Which agent tools are off** is saved by the plugin's server part too, on each server.
 - **Collapsed groups, whether the Archive view is open, whether the Unread group shows and its grace period, unread
   marks and the list's height** are saved in OpenCode Desktop. The agent tools don't see them. Which sessions show their subagents is kept
   in memory only.

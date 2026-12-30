@@ -26,3 +26,20 @@ server, one switch per tool). The ⋮ menu's toggles stay where they are for now
   `Contents/Resources/opencode-cli`).
 - **Each tool's `execute`** calls `allowed` first, which refuses a tool that's off, in case an agent calls it from a
   list made before it was turned off.
+
+## The page
+
+- **Where:** its own page, `ctx.AddSettingsPage` with the id `session-groups` (`gui/settings.js`), not a row in
+  Settings › Plugins, as more settings are to come. **Settings…** with the app's `settings-gear` icon, after a
+  separator at the end of the ⋮ menu, and the palette's **Session groups settings** open it with
+  `Layout.OpenSettings`. On 2026-12-30 the user saw the page, its switches and turning one off work in the app.
+- **What it lists:** a `ui.settingsList` of `ui.settingsRow`s with a `ui.switch` for each server, titled with the
+  server's name while there are several, as the browser's built-in settings page draws its sections. A server not
+  connected, without the server part, or with one that answers `rpc.method_not_found` gets a line saying so instead.
+  The tools load once the page draws (`tools.ensure` in `gui/server.js`), and again on `rpc.session-groups.changed`
+  and `plugin.updated`.
+- **Search:** settings search indexes `entries` without drawing the page, so they come from `gui/tools.js`, a copy of
+  `TOOLS` in `src/index.ts`, and match the app's own server's row ids. Keep the two lists the same.
+- **A switch** moves at once (`pending` in `gui/server.js`) and goes back with a toast if the server refuses.
+- **Checked after a switch:** `session_groups_archive` turned off in the app was gone from this session's next
+  request: calling it answered "No tool named session_groups_archive is currently available".

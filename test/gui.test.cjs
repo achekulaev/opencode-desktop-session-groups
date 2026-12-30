@@ -578,13 +578,15 @@ test("Sync animations in the ⋮ menu starts spinners, sweeps and pulses again t
     let off = marks();
     assert.deepEqual([off.spins, off.sweeps, off.pulse], [[undefined, undefined], ["", ""], undefined]);
     let items = await open();
-    const sync = items[items.length - 2];
+    /** @param {any[]} list */
+    const syncItem = (list) => list.find((item) => item.title === "Sync animations");
+    const sync = syncItem(items);
     assert.deepEqual([sync.title, sync.icon, "checked" in sync], ["Sync animations", "outline-wave-audio", false]);
     // Turned on, the clocks start over from now, and each kind's nodes take a key that starts them again together.
     await open("Sync animations");
     const start = clock;
     items = await open();
-    assert.equal(items[items.length - 2].checked, true);
+    assert.equal(syncItem(items).checked, true);
     host.section();
     const first = marks();
     assert.ok(first.spins[0] && first.sweeps[0] && first.pulse, "spinners, sweeps and pulses are keyed by their beats");
@@ -1072,7 +1074,7 @@ test("the toolbar's ⋮ button opens a menu with Refresh, in place of the Refres
     assert.equal(opened.anchorKey, "sg-more");
     assert.deepEqual(
         items.map((/** @type {any} */ item) => item.title || item.kind),
-        ["Show Unread", "separator", "Sort groups by", "separator", "Sync animations", "Refresh"],
+        ["Show Unread", "separator", "Sort groups by", "separator", "Sync animations", "Refresh", "separator", "Settings…"],
     );
     assert.equal(items[0].icon, "notifications");
     assert.ok(!("checked" in items[0]), "no tick");
@@ -1081,14 +1083,14 @@ test("the toolbar's ⋮ button opens a menu with Refresh, in place of the Refres
     // While the Unread group shows, its grace period follows Hide Unread.
     assert.deepEqual(
         items.map((/** @type {any} */ item) => item.title || item.kind),
-        ["Hide Unread", "Unread grace period", "separator", "Sort groups by", "separator", "Sync animations", "Refresh"],
+        ["Hide Unread", "Unread grace period", "separator", "Sort groups by", "separator", "Sync animations", "Refresh", "separator", "Settings…"],
     );
     assert.equal(items[0].icon, "notifications");
     await open("Hide Unread");
     items = await open();
     assert.deepEqual(
         items.map((/** @type {any} */ item) => item.title || item.kind),
-        ["Show Unread", "separator", "Sort groups by", "separator", "Sync animations", "Refresh"],
+        ["Show Unread", "separator", "Sort groups by", "separator", "Sync animations", "Refresh", "separator", "Settings…"],
     );
 });
 
@@ -1796,7 +1798,7 @@ test("a new version of the plugin puts Update Session groups on top of the ⋮ m
     const items = await open();
     assert.deepEqual(
         items.map((/** @type {any} */ item) => item.title || item.kind),
-        ["Update Session groups", "separator", "Show Unread", "separator", "Sort groups by", "separator", "Sync animations", "Refresh"],
+        ["Update Session groups", "separator", "Show Unread", "separator", "Sort groups by", "separator", "Sync animations", "Refresh", "separator", "Settings…"],
     );
     assert.deepEqual([items[0].icon, items[0].detail], ["arrow-down-to-line", "0.11.0"]);
     // Seen, the dot goes, and stays gone for this version.
@@ -2362,4 +2364,161 @@ test("a manual order is saved for each server, and stays when the app opens agai
     assert.deepEqual(remote.arranged(), ["Work"]);
     remote.update((/** @type {any} */ draft) => draft.arranged.splice(0, 1));
     assert.ok(!("remote" in prefs.get().servers));
+});
+
+/** Every `ui.settingsRow` and `ui.switch` on Settings › Session groups, and the lists' titles. @param {any} host */
+function settingsPage(host) {
+    const root = host.settingsPage();
+    /** @type {any[]} */
+    const out = [];
+    /** @param {any} node */
+    const walk = (node) => {
+        if (!node || typeof node !== "object") return;
+        out.push(node);
+        (node.children || []).forEach(walk);
+    };
+    walk(root);
+    return {
+        root,
+        lists: out.filter((node) => node.type === "settingsList").map((node) => node.props.title),
+        rows: out.filter((node) => node.type === "settingsRow"),
+        /** The switch in the row whose search id is `id`. @param {string} id */
+        switchOf: (id) => {
+            const row = out.find((node) => node.type === "settingsRow" && node.props.id === id);
+            return row && row.children.find((/** @type {any} */ child) => child.type === "switch");
+        },
+        text: texts(root).join(" "),
+    };
+}
+
+/**
+ * A server part that turns its tools on and off, as `src/index.ts` does. `old` answers as one from 0.13.0 or earlier.
+ * @param {ReturnType<typeof liveServer>} server @param {{ old?: boolean, fail?: string }} [options]
+ */
+function withToolOptions(server, options = {}) {
+    const { AGENT_TOOLS } = require("../gui/tools.js");
+    /** @type {Set<string>} */
+    const off = new Set();
+    /** @type {{ method: string, input: any }[]} */
+    const calls = [];
+    const answer = () => ok({ output: { tools: AGENT_TOOLS.map((/** @type {any} */ tool) => Object.assign({}, tool, { enabled: !off.has(tool.name) })) } });
+    const rpc = server.services.Server.RpcAsync;
+    server.services.Server.RpcAsync = async (/** @type {string} */ id, /** @type {string} */ method, /** @type {any} */ input) => {
+        if (method !== "options" && method !== "configure") return rpc(id, method);
+        calls.push({ method, input });
+        if (options.old)
+            return { ok: false, status: 404, json: { _tag: "RpcError", type: "rpc.method_not_found", message: `Unknown RPC method: session-groups.${method}` }, text: "" };
+        if (method === "configure") {
+            if (options.fail) return { ok: false, status: 500, json: { message: options.fail }, text: options.fail };
+            input.tools.enable.forEach((/** @type {string} */ name) => off.delete(name));
+            input.tools.disable.forEach((/** @type {string} */ name) => off.add(name));
+        }
+        return answer();
+    };
+    return { off, calls };
+}
+
+test("Settings… at the end of the ⋮ menu opens Settings › Session groups, as the palette's command does", async () => {
+    const menu = menus();
+    const host = load({ demo: "overview", services: { Menu: menu.Menu } });
+    await flush();
+    menu.pick.title = "Settings…";
+    await moreButton(host).props.onPress();
+    await flush();
+    const items = menu.opened().items;
+    assert.deepEqual([items[items.length - 2].kind, items[items.length - 1].title, items[items.length - 1].icon], ["separator", "Settings…", "settings-gear"]);
+    assert.deepEqual(host.openedSettings, ["session-groups"]);
+    host.commands.find((command) => command.id === "settings").run();
+    assert.deepEqual(host.openedSettings, ["session-groups", "session-groups"]);
+    const page = host.pages[0];
+    assert.deepEqual([page.id, page.title, page.icon], ["session-groups", "Session groups", "folder"]);
+});
+
+test("Settings › Session groups loads the tools once it shows, and a switch turns one off on the server, then on again", async () => {
+    const server = liveServer();
+    const tools = withToolOptions(server);
+    const host = load({ services: server.services });
+    await flush();
+    assert.equal(tools.calls.length, 0, "nothing loads before the page shows");
+    assert.match(settingsPage(host).text, /Loading…/);
+    await flush();
+    let page = settingsPage(host);
+    assert.deepEqual(page.lists, ["Agent tools"], "one server: no server name");
+    assert.deepEqual(
+        page.rows.map((row) => row.props.title),
+        ["List groups", "Find a session's group", "Start sessions", "Move sessions", "Take sessions out of groups", "Archive sessions"],
+    );
+    assert.equal(page.rows[3].props.description, "Moves a session into a group, creating the group if needed. Agents call it session_groups_move.");
+    // The app's own server's rows are the ones settings search reveals.
+    assert.deepEqual(host.pages[0].entries.map((/** @type {any} */ entry) => entry.id), page.rows.map((row) => row.props.id));
+    assert.equal(page.switchOf("sg-tool-session_groups_move").props.checked, true);
+
+    page.switchOf("sg-tool-session_groups_move").props.onChange({ checked: false });
+    assert.equal(settingsPage(host).switchOf("sg-tool-session_groups_move").props.checked, false, "the switch moves at once");
+    await flush();
+    assert.deepEqual(tools.calls.at(-1), { method: "configure", input: { tools: { enable: [], disable: ["session_groups_move"] } } });
+    assert.deepEqual([...tools.off], ["session_groups_move"]);
+    page = settingsPage(host);
+    assert.equal(page.switchOf("sg-tool-session_groups_move").props.checked, false);
+    assert.equal(page.switchOf("sg-tool-session_groups_list").props.checked, true);
+
+    // Another window, or an agent's server, changing them says so in an event.
+    tools.off.add("session_groups_archive");
+    server.events["rpc.session-groups."].Fire({ type: "rpc.session-groups.changed", data: {}, serverId: "local" });
+    await flush();
+    assert.equal(settingsPage(host).switchOf("sg-tool-session_groups_archive").props.checked, false);
+
+    settingsPage(host).switchOf("sg-tool-session_groups_move").props.onChange({ checked: true });
+    await flush();
+    assert.deepEqual(tools.calls.at(-1), { method: "configure", input: { tools: { enable: ["session_groups_move"], disable: [] } } });
+    assert.equal(settingsPage(host).switchOf("sg-tool-session_groups_move").props.checked, true);
+});
+
+test("a switch the server can't flip goes back, and a toast says why", async () => {
+    const server = liveServer();
+    withToolOptions(server, { fail: "The disk is full." });
+    const host = load({ services: server.services });
+    settingsPage(host);
+    await flush();
+    settingsPage(host).switchOf("sg-tool-session_groups_create").props.onChange({ checked: false });
+    await flush();
+    assert.equal(settingsPage(host).switchOf("sg-tool-session_groups_create").props.checked, true);
+    assert.deepEqual(host.toasts.map((toast) => [toast.variant, toast.title, toast.description]), [
+        ["error", "Could not turn session_groups_create off", "The disk is full."],
+    ]);
+});
+
+test("a server part from before the switches says it needs an update", async () => {
+    const server = liveServer();
+    withToolOptions(server, { old: true });
+    const host = load({ services: server.services });
+    settingsPage(host);
+    await flush();
+    const page = settingsPage(host);
+    assert.equal(page.rows.length, 0);
+    assert.match(page.text, /older Session groups, which can’t turn its tools off/);
+});
+
+test("the settings scene lists each server's tools under its name, with some off, and says why others can't", async () => {
+    const host = load({ demo: "settings" });
+    await flush();
+    const page = settingsPage(host);
+    assert.deepEqual(page.lists, [
+        "Agent tools on Alex's MacBook Pro",
+        "Agent tools on Linux dev box",
+        "Agent tools on CI runner",
+        "Agent tools on Old laptop",
+        "Agent tools on Home server",
+    ]);
+    assert.equal(page.switchOf("sg-tool-session_groups_archive").props.checked, false);
+    assert.equal(page.switchOf("sg-tool-session_groups_list").props.checked, true);
+    assert.equal(page.switchOf("sg-tool-demo-1-session_groups_move").props.checked, false);
+    assert.equal(page.switchOf("sg-tool-demo-1-session_groups_archive").props.checked, true);
+    assert.match(page.text, /older Session groups/);
+    assert.match(page.text, /Not connected/);
+    assert.match(page.text, /The plugin isn’t installed on this server/);
+    // In demo mode a switch changes only the made-up world.
+    page.switchOf("sg-tool-session_groups_archive").props.onChange({ checked: true });
+    await flush();
+    assert.equal(settingsPage(host).switchOf("sg-tool-session_groups_archive").props.checked, true);
 });

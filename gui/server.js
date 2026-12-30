@@ -506,7 +506,10 @@ function createServer(env, key) {
                 /** @type {any} */ (error).missing = true;
                 throw error;
             }
-            throw new Error(failure(res));
+            const error = new Error(failure(res));
+            // Such as `rpc.method_not_found` from an older server part.
+            /** @type {any} */ (error).type = body.type;
+            throw error;
         }
     }
 
@@ -574,6 +577,84 @@ function createServer(env, key) {
         refresh() {
             if (!settings.wanted) return void groupSettings.ensure();
             if (connected()) task.spawn(loadSettings);
+        },
+    };
+
+    // ---- Agent tools, as Settings › Session groups turns them on and off ----------------------------------------------
+
+    const toolOptions = {
+        /** @type {{ name: string, title: string, description: string, enabled?: boolean }[]} */
+        list: [],
+        /**
+         * `old` for a server part from before its tools could be turned off.
+         * @type {"idle" | "loading" | "ready" | "old" | "error"}
+         */
+        status: /** @type {"idle" | "loading" | "ready" | "old" | "error"} */ ("idle"),
+        /** @type {string | undefined} */
+        error: undefined,
+        wanted: false,
+        /** Switches flipped here that the server hasn't confirmed yet, by tool name. @type {Map<string, boolean>} */
+        pending: new Map(),
+    };
+
+    /** @param {any} answer */
+    function applyTools(answer) {
+        toolOptions.list = Array.isArray(answer && answer.tools) ? answer.tools : [];
+        toolOptions.status = "ready";
+        toolOptions.error = undefined;
+    }
+
+    async function loadTools() {
+        if (toolOptions.status !== "ready") {
+            toolOptions.status = "loading";
+            notify();
+        }
+        try {
+            applyTools(await rpc("options", {}));
+        } catch (error) {
+            if (/** @type {any} */ (error).type === "rpc.method_not_found") toolOptions.status = "old";
+            else if (toolOptions.status !== "ready") {
+                toolOptions.status = "error";
+                toolOptions.error = groups.errorMessage(error);
+            }
+        }
+        notify();
+    }
+
+    const tools = {
+        status: () => toolOptions.status,
+        error: () => toolOptions.error,
+        /**
+         * Each tool the server part adds, with its switch as it was last flipped here.
+         * @returns {{ name: string, title: string, description: string, enabled: boolean }[]}
+         */
+        list: () =>
+            toolOptions.list.map((tool) => {
+                const pending = toolOptions.pending.get(tool.name);
+                return { name: tool.name, title: tool.title, description: tool.description, enabled: pending === undefined ? tool.enabled !== false : pending };
+            }),
+        /** Loads them the first time Settings shows them; events keep them current after that. */
+        ensure() {
+            if (toolOptions.wanted) return;
+            toolOptions.wanted = true;
+            if (connected()) task.spawn(loadTools);
+        },
+        refresh() {
+            if (toolOptions.wanted && connected()) task.spawn(loadTools);
+        },
+        /**
+         * Turns the tool on or off on the server. The switch shows the change at once. Throws with the server's reason.
+         * @param {string} name @param {boolean} enabled
+         */
+        async set(name, enabled) {
+            toolOptions.pending.set(name, enabled);
+            notify();
+            try {
+                applyTools(await rpc("configure", { tools: enabled ? { enable: [name], disable: [] } : { enable: [], disable: [name] } }));
+            } finally {
+                if (toolOptions.pending.get(name) === enabled) toolOptions.pending.delete(name);
+                notify();
+            }
         },
     };
 
@@ -772,9 +853,13 @@ function createServer(env, key) {
     function onEvent(type, data) {
         if (!data || typeof data !== "object") return;
         // The server installed, updated or reloaded plugins, such as this one updating itself.
-        if (type === "plugin.updated") return void task.spawn(plugin.check);
+        if (type === "plugin.updated") {
+            if (toolOptions.wanted) task.spawn(loadTools);
+            return void task.spawn(plugin.check);
+        }
         if (type === "rpc.session-groups.changed") {
             if (settings.wanted) task.spawn(loadSettings);
+            if (toolOptions.wanted) task.spawn(loadTools);
             return;
         }
         if (type === "experimental.job.updated") {
@@ -891,6 +976,7 @@ function createServer(env, key) {
         task.spawn(plugin.check);
         if (sessions.wanted) task.spawn(loadSessions);
         if (settings.wanted) task.spawn(loadSettings);
+        if (toolOptions.wanted) task.spawn(loadTools);
         subagents.refresh();
     }
 
@@ -985,6 +1071,7 @@ function createServer(env, key) {
         },
         subagents,
         settings: groupSettings,
+        tools,
         plugin,
         writer,
         working,

@@ -7,6 +7,7 @@ const { createDemoWorld } = require("./demo");
 const { createActions } = require("./actions");
 const { createGroupDialog } = require("./dialog");
 const { createSidebar, createHeader } = require("./sidebar");
+const { createSettingsPage, PAGE_ID } = require("./settings");
 const demoScene = require("./demo-scene");
 
 const GROUP = "Session groups";
@@ -46,6 +47,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
     ctx.AddSlot({ id: "groups", at: "sidebar.section", render: (view) => sidebar.render(view) });
     ctx.AddSlot({ id: "header-group", at: "session.header", render: (view, props) => header.render(view, props) });
+    createSettingsPage(ctx, { world, changed, Toast });
 
     /**
      * The session this window shows when it's a root session, with its server's actions. Reading the signal's version
@@ -97,6 +99,15 @@ module.exports = plugin.defineWindow((ctx) => {
                 return void Toast.Show({ title: "Session groups show in the sidebar of a wider window", variant: "default" });
             sidebar.focusSearch();
         },
+    });
+
+    ctx.AddCommand({
+        id: "settings",
+        title: "Session groups settings",
+        description: "Which tools agents get on each server",
+        group: GROUP,
+        keywords: "settings preferences agent tools",
+        run: () => Layout.OpenSettings(PAGE_ID),
     });
 
     const demo = world.demo;

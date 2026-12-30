@@ -5,6 +5,7 @@ const ui = require("@opencode/ui");
 const groups = require("./groups");
 const { UNGROUPED, UNREAD, HEIGHT, GRACE_MINUTES } = require("./prefs");
 const { MAX_DEPTH } = require("./server");
+const { PAGE_ID: SETTINGS_PAGE } = require("./settings");
 
 /** A row's height, as the app's own sidebar rows. */
 const ROW = 28;
@@ -226,6 +227,7 @@ function createSidebar(ctx, deps) {
     const { world, actions, changed } = deps;
     const Menu = ctx.GetService("Menu");
     const App = ctx.GetService("App");
+    const Layout = ctx.GetService("Layout");
     const notify = () => changed.Fire();
     /**
      * From Desktop 2.7.0 the app's own rows, New session, Home and the rest, sit above the section, so a rule sets it
@@ -1819,7 +1821,7 @@ function createSidebar(ctx, deps) {
         );
     }
 
-    /** The toolbar's ⋮ menu: the Unread group's items, Sort groups by, then Sync animations and Refresh, with Update Session groups on top while a newer version is out for the app's own server. @returns {MenuLine[]} */
+    /** The toolbar's ⋮ menu: the Unread group's items, Sort groups by, then Sync animations and Refresh, and Settings… last, with Update Session groups on top while a newer version is out for the app's own server. @returns {MenuLine[]} */
     function moreMenu() {
         const own = actions.own();
         const update = own && updateItem(own);
@@ -1837,6 +1839,8 @@ function createSidebar(ctx, deps) {
                 run: () => actions.toggleSyncAnimations(),
             },
             { title: "Refresh", icon: "refresh", enabled: !actions.refreshing(), run: () => actions.refresh() },
+            "separator",
+            { title: "Settings…", icon: "settings-gear", run: () => Layout.OpenSettings(SETTINGS_PAGE) },
         ]);
     }
 

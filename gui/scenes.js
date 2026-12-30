@@ -3,6 +3,7 @@
 // sessions by title. `npm run demo` and `npm run build` check the scenes in Node.
 
 const { withAncestors, GROUP_SORTS } = require("./groups");
+const { AGENT_TOOLS } = require("./tools");
 
 /**
  * How long ago something last happened: "now", or minutes, hours, days or weeks, such as "5m" or "2w".
@@ -69,6 +70,9 @@ const { withAncestors, GROUP_SORTS } = require("./groups");
  * @property {false} [connected] False: the app lost its connection to the server after its sessions loaded.
  * @property {false} [plugin] False: the plugin isn't installed on the server, so it keeps no groups of its own.
  * @property {string} [update] A newer version of the plugin is out for the server: its version, such as `1.3.0`.
+ * @property {string[]} [toolsOff] Agent tools Settings › Session groups shows turned off, by the names agents call
+ *     them by, such as `session_groups_move`.
+ * @property {false} [toolSettings] False: the plugin there is from before Settings could turn its agent tools off.
  */
 
 /**
@@ -243,6 +247,15 @@ const homeServer = {
     plugin: false,
 };
 
+/** @type {DemoServer} A server with a Session groups from before its agent tools could be turned off. */
+const ciRunner = {
+    name: "CI runner",
+    home: "/home/ci",
+    groups: [{ path: "Nightly", directory: "~/builds" }],
+    sessions: [{ title: "Why did the nightly build fail?", group: "Nightly", ago: "9h" }],
+    toolSettings: false,
+};
+
 /** @type {Scene[]} The first scene is the one `npm run demo` starts with. */
 const scenes = [
     {
@@ -366,6 +379,17 @@ const scenes = [
         collapsed: ["Acme Store/Checkout", "Acme Store/Mobile app", "Open source", "Research"],
         ungroupedCollapsed: true,
     },
+    {
+        id: "settings",
+        title: "Settings",
+        description: "Settings › Session groups, from ⋮ › Settings…: each server's agent tools, some off, and servers that can't show theirs",
+        world: Object.assign({}, world, {
+            toolsOff: ["session_groups_archive"],
+            servers: [Object.assign({}, devBox, { toolsOff: ["session_groups_create", "session_groups_move"] }), ciRunner, oldLaptop, homeServer],
+        }),
+        current: "Weekly dependency updates",
+        collapsedServers: ["Alex's MacBook Pro", "Linux dev box"],
+    },
 ];
 
 const UNITS = { m: 60000, h: 3600000, d: 86400000, w: 604800000 };
@@ -401,6 +425,8 @@ function sceneProblems(scene) {
         if (names.has(server.name)) problems.push(`two servers are named "${server.name}"`);
         names.add(server.name);
         if (server.update !== undefined && !/^\d+\.\d+\.\d+$/.test(server.update)) problems.push(`"${server.name}": update is not a version such as 1.3.0`);
+        for (const name of server.toolsOff || [])
+            if (!AGENT_TOOLS.some((tool) => tool.name === name)) problems.push(`"${server.name}": toolsOff names no tool "${name}"`);
         for (const session of server.sessions) {
             if (!/^(now|\d+[mhdw])$/.test(session.ago)) problems.push(`"${session.title}": ago is not now or a number of m, h, d or w`);
             visit(session);
