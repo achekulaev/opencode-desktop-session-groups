@@ -38,5 +38,6 @@ says where groups never dragged and new groups go.
   it mid-drag: `onDragStart` sets `draggedRow`, the rows draw again (their version in the list says `-`), and the user
   saw no line on those rows. A dragged session is still taken by every group.
 - **No demo scene** (the user's choice, 2026-12-29).
-- **Credit:** the commit adding it credits guapisolo with `Co-authored-by`. Once it's released, show the user a
-  comment for PR #3 that points to it, and post it once they agree.
+- **Credit:** the commit adding it credits guapisolo with `Co-authored-by`. On 2026-12-30, once 0.13.0 was out, the
+  user had a comment posted on PR #3 pointing to it, without asking guapisolo to close the PR (the user took that
+  out). The PR is still open: don't merge or close it yourself.
