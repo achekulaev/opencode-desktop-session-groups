@@ -950,10 +950,12 @@ function createSidebar(ctx, deps) {
      * @param {Row} row @returns {UiBoxProps}
      */
     const slot = (row) =>
-        Object.assign(
-            { key: row.key, w: "full", h: row.height + (row.top || 0), pt: row.top || 0 },
-            row.key.startsWith("r\n") ? { layout: true, matched: row.key.replace(/\nleft$/, ""), exit: "fade" } : {},
-            row.key.endsWith("\nleft") ? { enter: "fade slide-down" } : {},
+        /** @type {UiBoxProps} */ (
+            Object.assign(
+                { key: row.key, w: "full", h: row.height + (row.top || 0), pt: row.top || 0 },
+                row.key.startsWith("r\n") ? { layout: true, matched: row.key.replace(/\nleft$/, ""), exit: "fade" } : {},
+                row.key.endsWith("\nleft") ? { enter: "fade slide-down" } : {},
+            )
         );
 
     /** Indents the row by its depth. @param {Row} row @param {UiNode} node */
