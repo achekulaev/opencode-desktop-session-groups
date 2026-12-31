@@ -338,6 +338,23 @@ To keep every tool from agents, as your own config says rather than each server'
 }
 ```
 
+The switches in Settings are a convenience, not a lock. Anything that reaches the OpenCode server can flip them, such
+as an agent's shell command using the server's password from `~/.config/opencode/service.json`. Permission rules hold
+whatever the switches say: a tool turned back on still asks, or is refused, as its rules say. To keep agents from
+undoing the rules themselves, keep them from editing OpenCode's config and reading its password, and ask before shell
+commands, which could do both otherwise:
+
+```jsonc
+{
+  "permissions": [
+    { "action": "session_groups_*", "resource": "*", "effect": "deny" },
+    { "action": "edit", "resource": "~/.config/opencode/*", "effect": "deny" },
+    { "action": "read", "resource": "~/.config/opencode/service.json", "effect": "deny" },
+    { "action": "shell", "resource": "*", "effect": "ask" },
+  ],
+}
+```
+
 ## Where data lives
 
 - **A session's group** is saved on the session, in its metadata under the `session-groups` key. Every client of the

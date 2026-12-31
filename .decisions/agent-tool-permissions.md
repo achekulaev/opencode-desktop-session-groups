@@ -25,3 +25,11 @@ rules.
   such as `agentTools: false`. One would work: `ctx.options` holds the `options` of a `plugins` entry in its object
   form, `{ "package": …, "options": { … } }` (opencode.ai/docs/build/plugins/server), but the rule also works per
   agent and per project.
+- **The switches can't be gated** (2026-12-30, the user asked whether turning a tool on could need a permission): an
+  RPC handler's context holds only `signal` and `error` (`RpcCallContext` in `@opencode/plugin`), so `configure` can't
+  tell the app from any other caller, and `ctx.permission.assert` needs a session to ask in. Agents can't reach it from
+  Code Mode: `fetch("opencode:///api/rpc/…")` answers "opencode:// does not expose POST /api/rpc/…". A shell command
+  can, with the password in `~/.config/opencode/service.json`, as `rpc.sh` in the session's temp folder does. So the
+  README says the switches are a convenience and the rules hold, with rules that keep agents from editing the config,
+  reading the password and running shell commands unasked. Another plugin's tools, such as session-bridge's
+  `sessions.reply`, can approve prompts in sessions an agent opened.
