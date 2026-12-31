@@ -293,13 +293,47 @@ section's ⋮ menu opens. It lists each server's tools under the server's name, 
 stop seeing a tool that's off from their next step on, also in a reply that's under way, in the terminal too. The
 section itself can still do everything the tools do.
 
-`session_groups_create` checks the `session_groups_create` permission before it sends a first message, with the new
-session's folder as the resource. OpenCode allows it by default. To be asked first, add a rule to your
-`opencode.json(c)`:
+### Permissions
+
+The tools that change something check a permission named after the tool first, so OpenCode's
+[permission rules](https://opencode.ai/docs/permissions/) in your `opencode.json(c)` can make them ask you first, or
+refuse them. OpenCode allows them when no rule names them.
+
+| Action | Resource | Checked |
+| --- | --- | --- |
+| `session_groups_create` | The folder the new session runs in | Before every session it starts |
+| `session_groups_move` | The group the session moves to, such as `Work/Client` | Before it moves a session |
+| `session_groups_remove` | The group the session leaves | Before it takes a session out of a group |
+| `session_groups_archive` | The session's ID | Before it archives or restores a session |
 
 ```jsonc
 {
-  "permissions": [{ "action": "session_groups_create", "resource": "*", "effect": "ask" }],
+  "permissions": [
+    // Ask before an agent starts or archives a session.
+    { "action": "session_groups_create", "resource": "*", "effect": "ask" },
+    { "action": "session_groups_archive", "resource": "*", "effect": "ask" },
+    // Never let an agent move a session into Work or its subgroups.
+    { "action": "session_groups_move", "resource": "Work", "effect": "deny" },
+    { "action": "session_groups_move", "resource": "Work/*", "effect": "deny" },
+  ],
+}
+```
+
+- **Ask** shows OpenCode's permission prompt, saying what the tool would do. Where nobody can answer, such as
+  `opencode run` and automations, the call is refused. `opencode run --auto` approves it, unless a rule denies it.
+  **Allow always** saves the folder or group for later calls; archiving doesn't offer it.
+- **Deny** refuses the call, and the agent gets OpenCode's error. A `deny` rule with the resource `*` hides the tool
+  from agents altogether, as its switch in Settings does.
+- **Archiving a session that still runs** asks even without a rule, unless a rule denies it.
+- **`session_groups_list` and `session_groups_current`** only read, so they never ask. A `deny` rule with the
+  resource `*` hides them too.
+
+To keep every tool from agents, as your own config says rather than each server's Settings, deny them all. Under
+`agents.<name>.permissions` instead, it keeps them from that agent only:
+
+```jsonc
+{
+  "permissions": [{ "action": "session_groups_*", "resource": "*", "effect": "deny" }],
 }
 ```
 

@@ -17,6 +17,7 @@ import {
   rebase,
   resolveFolder,
   restoreChanges,
+  shortFolder,
   within,
   writeGroup,
   MAX_CONTEXT_LENGTH,
@@ -283,13 +284,38 @@ export default Plugin.define({
       })
     }
 
-    // OpenCode allows an action no rule names, so archiving a session with work going on would never ask. It asks
-    // unless a rule denies it. The prompt offers no Allow always (`save: []`), as this would ask again anyway.
+    /**
+     * Checks the user's permission rules for the tool's action, named as agents call the tool, before it changes
+     * anything. OpenCode allows it when no rule names the action. `ask` waits for the user, and is refused where nobody
+     * can answer; `deny` refuses. `summary` says what the call would do, for the prompt.
+     */
+    const permit = (
+      context: { sessionID: string; agent?: string; messageID: string; id: string },
+      name: ToolName,
+      resource: string,
+      summary: string,
+      more: { save?: string[]; metadata?: Record<string, unknown> } = {},
+    ) =>
+      ctx.permission.assert({
+        sessionID: context.sessionID,
+        ...(context.agent ? { agent: context.agent } : {}),
+        action: toolName(name),
+        resources: [resource],
+        save: more.save ?? [resource],
+        metadata: { summary, ...more.metadata },
+        source: { type: "tool", messageID: context.messageID, id: context.id },
+      })
+
+    // A prompt says what the call would do. OpenCode allows an action no rule names, so archiving a session with work
+    // going on would never ask: that asks unless a rule denies it.
+    const actions = new Set<string>(TOOLS.map((tool) => toolName(tool.name)))
     await ctx.permission.hook("evaluate", (evaluation) => {
+      if (!actions.has(evaluation.action)) return
       const stops = evaluation.metadata?.stops
-      if (evaluation.action !== toolName("archive") || typeof stops !== "string") return
-      if (evaluation.effect === "allow") evaluation.effect = "ask"
-      if (evaluation.effect === "ask") evaluation.message ??= stops
+      if (evaluation.action === toolName("archive") && typeof stops === "string" && evaluation.effect === "allow") evaluation.effect = "ask"
+      if (evaluation.effect !== "ask") return
+      const summary = typeof stops === "string" ? stops : evaluation.metadata?.summary
+      if (typeof summary === "string") evaluation.message ??= summary
     })
 
     await ctx.tool.transform((editor) => {
@@ -438,15 +464,12 @@ export default Plugin.define({
           }
 
           const prompt = options.prompt?.trim() ? options.prompt : undefined
-          if (prompt)
-            await ctx.permission.assert({
-              sessionID: context.sessionID,
-              agent: context.agent,
-              source: { type: "tool", messageID: context.messageID, id: context.id },
-              action: "session_groups_create",
-              resources: [directory],
-              save: [directory],
-            })
+          await permit(
+            context,
+            "create",
+            directory,
+            `Start a session in ${group ? displayPath(group) : "Ungrouped"}, in ${shortFolder(directory, home)}${prompt ? ", working on a first message at once" : ""}.`,
+          )
 
           const model = caller.model
           const created = await ctx.session.create({
@@ -492,6 +515,7 @@ export default Plugin.define({
           const info = await ctx.session.get({ sessionID: id })
           const previous = readGroup(info.metadata)
           if (previous === group) return { content: `${title(info)} is already in ${group}.` }
+          await permit(context, "move", group, `Move ${title(info)} to ${displayPath(group)}${previous ? `, out of ${displayPath(previous)}` : ""}.`)
           await ctx.session.update({ sessionID: id, metadata: writeGroup(info.metadata, group) })
           if (info.time.archived === undefined) await bringBack(group)
           return { content: `Moved ${title(info)} to ${group}${previous ? ` (it was in ${previous})` : ""}.` }
@@ -515,6 +539,7 @@ export default Plugin.define({
           const info = await ctx.session.get({ sessionID: id })
           const previous = readGroup(info.metadata)
           if (!previous) return { content: `${title(info)} is not in a group.` }
+          await permit(context, "remove", previous, `Take ${title(info)} out of ${displayPath(previous)}.`)
           await ctx.session.update({ sessionID: id, metadata: writeGroup(info.metadata, undefined) })
           return { content: `Took ${title(info)} out of ${previous}.` }
         },
@@ -541,19 +566,14 @@ export default Plugin.define({
           const info = await ctx.session.get({ sessionID: id })
           if ((info.time.archived !== undefined) === archived)
             return { content: `${title(info)} is already ${archived ? "archived" : "not archived"}.` }
+          // With work going on, the evaluate hook asks. Where nobody can answer, OpenCode refuses it: `opencode run`
+          // does unless run with --auto, which approves what no rule denies. No Allow always (`save: []`): restoring and
+          // archiving share the action, and work going on asks again anyway.
           const stops = archived ? await workIn(info, context.sessionID) : undefined
-          // Waits for the user's answer. OpenCode refuses it where nobody can answer: `opencode run` rejects it unless
-          // run with --auto, which approves what no rule denies.
-          if (stops)
-            await ctx.permission.assert({
-              sessionID: context.sessionID,
-              agent: context.agent,
-              action: toolName("archive"),
-              resources: [id],
-              save: [],
-              metadata: { stops, input: { sessionID: id } },
-              source: { type: "tool", messageID: context.messageID, id: context.id },
-            })
+          await permit(context, "archive", id, `${archived ? "Archive" : "Restore"} ${title(info)}${archived ? "" : " from the archive"}.`, {
+            save: [],
+            metadata: { archived, input: { sessionID: id }, ...(stops ? { stops } : {}) },
+          })
           await ctx.session.update({ sessionID: id, archived })
           if (!archived) await bringBack(readGroup(info.metadata))
           return { content: `${archived ? "Archived" : "Restored"} ${title(info)}.` }

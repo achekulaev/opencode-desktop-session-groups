@@ -35,13 +35,13 @@ running asks first, and a request nobody can answer is refused.
   the same test as the spinner, question mark and pulsing dot), and `archiveSession` and `deleteSession` confirm with
   **Stop and archive** or **Stop and delete**. A new session that already runs is no longer deleted without asking.
   **Cmd+Shift+S** and OpenCode's own session list don't go through the section, so they don't ask.
-- **The tool:** `session_groups_archive` calls `ctx.permission.assert` with the action `session_groups_archive` when
-  `workIn` (`src/index.ts`) finds something that archiving would stop, with `metadata.stops` saying what. The calling
-  session and the sessions above it don't count, since they run because of the call. Approved, it archives; refused, the
-  call fails with OpenCode's error and nothing changes.
+- **The tool:** `session_groups_archive` checks its permission on every call (see
+  [Agent tool permissions](agent-tool-permissions.md)). When `workIn` (`src/index.ts`) finds something that archiving
+  would stop, `metadata.stops` says what. The calling session and the sessions above it don't count, since they run
+  because of the call. Approved, it archives; refused, the call fails with OpenCode's error and nothing changes.
 - **Why a hook too:** OpenCode allows any action no rule names, so `assert` alone would never ask. The `permission`
   `evaluate` hook turns `allow` into `ask` for that action when `metadata.stops` is set, and keeps a `deny` rule.
-  `save: []` leaves out **Allow always**, which would be saved for a later archive that this asks for again anyway.
+  `save: []` leaves out **Allow always**: restoring shares the action, and work going on asks again anyway.
 - **Where nobody can answer** OpenCode refuses it itself: `opencode run` rejects every permission prompt ("This
   non-interactive run cannot ask the user for permission…") unless it runs with `--auto`, which approves what no rule
   denies. Automations get "needs approval, and nobody is present to give it" (`@opencode/Permission/Unattended` in

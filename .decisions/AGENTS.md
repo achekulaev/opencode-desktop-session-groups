@@ -34,6 +34,7 @@ one way and not another. Read this index when a session starts, then only the de
 | [Install with @latest](install-with-latest.md) | Changing the install or update steps, or publishing a version that needs a newer Desktop |
 | [Updates from the section](plugin-updates.md) | Changing the ⋮ button's dot, Update Session groups, how updates are found, or the server part's `latest` |
 | [Agent tool settings](agent-tool-settings.md) | Changing Settings › Session groups, its entry in the ⋮ menu, the agent tools, the `options` storage or RPC, or anything that must reach every copy of the server part |
+| [Agent tool permissions](agent-tool-permissions.md) | Changing which permission a tool checks, its resource or prompt, or how to keep tools from agents through config |
 | [The README's screenshot](readme-screenshot.md) | Taking or replacing a screenshot of the section |
 
 ## Writing one
