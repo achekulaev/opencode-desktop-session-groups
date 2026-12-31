@@ -31,7 +31,7 @@ projects, and keep finished work out of that list without losing it.
   goes first in its own group.
 - **Status at a glance.** A spinner marks running sessions, and a dot marks sessions that finished since you last
   opened them, as in OpenCode's session list, with their titles bold. A session waiting for your answer to a question
-  shows a question mark instead, with its title bold like an unread one. A session whose agent is done but whose
+  or a permission prompt shows a question mark instead, with its title bold like an unread one. A session whose agent is done but whose
   background work, such as a shell command, still runs shows its dot pulsing, with its title sweeping as a running
   one's does. A collapsed group sums up what's inside it, subgroups included: a question mark or spinner takes its
   count's place while something in it waits or runs, and its count turns the unread colour while something in it is
@@ -238,7 +238,7 @@ the section still lists that server's sessions in their groups, but it can't cre
 
 | Row | Shows |
 | --- | --- |
-| Session | A question mark while it or one of its subagents waits for your answer to a question, else a spinner while one of them runs, else a dot when it's unread (red when its last run failed). The dot pulses while its background work still runs after its agent is done. On hover, a chevron in its place if it started subagents or has background work. Its title, dark and bold while unread or waiting for your answer, and dark while open and for 15 minutes after it last did something. When it last did something: `now`, `5m`, `3h`, `2d`, then a date. In the Unread group, for its grace period after you leave a session you read, its title there fades to light grey and a wheel in place of the time drains as its time there runs out. |
+| Session | A question mark while it or one of its subagents waits for your answer to a question or a permission prompt, else a spinner while one of them runs, else a dot when it's unread (red when its last run failed). The dot pulses while its background work still runs after its agent is done. On hover, a chevron in its place if it started subagents or has background work. Its title, dark and bold while unread or waiting for your answer, and dark while open and for 15 minutes after it last did something. When it last did something: `now`, `5m`, `3h`, `2d`, then a date. In the Unread group, for its grace period after you leave a session you read, its title there fades to light grey and a wheel in place of the time drains as its time there runs out. |
 | Subagent | One step in from the session that started it. A question mark while it or one of its own subagents waits for your answer, else a spinner while one of them runs, else a faint dot, which pulses while its background work still runs, and a chevron on hover if it started subagents or has background work. Its title and when it last did something. |
 | Background work | One step in from the session that started it, above its subagents. An icon for its kind: a shell command, a script, an image or a video. Its command or file name, sweeping, and how long it has run. On hover, a shell command's `⋯` menu button takes the time's place. |
 | Group | An open or closed folder, which turns into a chevron on hover. Its name, and how many sessions it and its subgroups hold. On hover, its `⋯` menu button takes the count's place, as a session's takes the place of its time. |

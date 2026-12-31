@@ -208,6 +208,10 @@ function liveServer(extra = {}, options = {}) {
     const requests = [];
     /** Background jobs running on the server. @type {any[]} */
     const jobs = [];
+    /** Sessions running on the server, as `GET /api/session/active` says. @type {Record<string, any>} */
+    const active = {};
+    /** Permission prompts waiting for an answer, by session. @type {Record<string, any[]>} */
+    const permissions = {};
     /** @type {Record<string, ReturnType<typeof signal>>} */
     const events = {};
     const plugin = options.plugin;
@@ -250,7 +254,9 @@ function liveServer(extra = {}, options = {}) {
                 return ok({ data: Object.values(sessions).filter((item) => (item.parentID || "null") === id), cursor: {} });
             }
             if (path.startsWith("/api/session?")) return ok({ data: [], cursor: {} });
-            if (path === "/api/session/active") return ok({ data: {} });
+            if (path === "/api/session/active") return ok({ data: active });
+            const asked = /^\/api\/session\/([^/?]+)\/permission$/.exec(path);
+            if (asked && method === "GET") return ok({ data: permissions[asked[1]] || [] });
             if (/^\/api\/session\/[^/]+\/message\?/.test(path)) return ok({ data: [], cursor: {} });
             if (method === "DELETE" && /^\/api\/session\/[^/]+$/.test(path)) return { ok: true, status: 204, text: "" };
             const id = /^\/api\/session\/([^/?]+)/.exec(path);
@@ -281,7 +287,7 @@ function liveServer(extra = {}, options = {}) {
         Changed: signal(),
         Current: () => "local",
     };
-    return { services: { Server, Servers }, requests, events, jobs, sessions };
+    return { services: { Server, Servers }, requests, events, jobs, sessions, active, permissions };
 }
 
 test("the live sidebar loads sessions and groups, follows events and moves dropped sessions", async () => {
@@ -1829,6 +1835,50 @@ test("a waiting session's mark is a filled question mark, as big as the count in
         assert.equal(circle.children[0].content, "?");
         assert.equal(circle.children[0].props.color, "text-on-accent");
     }
+});
+
+test("a session waiting for a permission prompt's answer shows the question mark, not the spinner, until it's answered", async () => {
+    const server = liveServer();
+    const host = load({ services: server.services });
+    await flush();
+    /** The mark in the row whose line starts with the session's title. */
+    const mark = () => {
+        const { rows } = host.section();
+        const row = rows[lines(rows).findIndex((line) => line.startsWith("Fix the login bug"))];
+        return find(row, (item) => item.props && (item.props.label === "Waiting for your answer" || item.props.label === "Working"));
+    };
+    const label = () => mark() && mark().props.label;
+
+    server.events["session."].Fire({ type: "session.execution.started", data: { sessionID: "ses_1" }, serverId: "local" });
+    await flush();
+    assert.equal(label(), "Working");
+
+    const asked = { id: "per_1", sessionID: "ses_1", action: "session_groups_move", resources: ["Work/Client"], message: 'Move "Fix the login bug" to Work / Client.' };
+    server.events["permission."].Fire({ type: "permission.asked", data: asked, serverId: "local" });
+    await flush();
+    assert.equal(label(), "Waiting for your answer");
+
+    // Another session's answer changes nothing here.
+    server.events["permission."].Fire({ type: "permission.replied", data: { sessionID: "ses_1", requestID: "per_2", reply: "once" }, serverId: "local" });
+    await flush();
+    assert.equal(label(), "Waiting for your answer");
+
+    server.events["permission."].Fire({ type: "permission.replied", data: { sessionID: "ses_1", requestID: "per_1", reply: "once" }, serverId: "local" });
+    await flush();
+    assert.equal(label(), "Working");
+});
+
+test("a permission prompt that was waiting before the window connected shows the question mark too", async () => {
+    const server = liveServer();
+    server.active.ses_1 = { type: "running" };
+    server.permissions.ses_1 = [{ id: "per_1", sessionID: "ses_1", action: "shell", resources: ["rm -rf build"] }];
+    const host = load({ services: server.services });
+    await flush();
+    await flush();
+    const { rows } = host.section();
+    const row = rows[lines(rows).findIndex((line) => line.startsWith("Fix the login bug"))];
+    assert.ok(find(row, (item) => item.props && item.props.label === "Waiting for your answer"));
+    assert.ok(server.requests.some((request) => request.method === "GET" && request.path === "/api/session/ses_1/permission"));
 });
 
 /**

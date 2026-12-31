@@ -15,7 +15,7 @@ one way and not another. Read this index when a session starts, then only the de
 | [The running sweep](running-sweep.md) | Changing how running rows look, or using `ui.shimmer` or a `slide` loop |
 | [Sync animations](sync-animations.md) | Changing a spinner, sweep or pulse, adding an animation, keying a node with a `loop`, or using `ui.shader` |
 | [Background work pulses the dot](background-work.md) | Changing how running, idle or unread sessions look, background work rows, the server's background jobs, or picking one of the app's icons |
-| [A group's spinner shows only while it's collapsed](group-status-only-collapsed.md) | Changing when a group, Ungrouped or server row shows a spinner, question mark, sweep, count or menu button |
+| [A group's spinner shows only while it's collapsed](group-status-only-collapsed.md) | Changing when a group, Ungrouped or server row shows a spinner, question mark, sweep, count or menu button, or what counts as waiting for an answer |
 | [Title colours](title-colours.md) | Changing a session's or subagent's title or time colour, or a title's weight |
 | [Subagents are listed newest first](subagent-order.md) | Changing the order of a session's subagents |
 | [Archive is its own view](archive-view.md) | Working on archived sessions or groups, the archive button, or archive search |

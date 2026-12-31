@@ -664,6 +664,8 @@ function createServer(env, key) {
     const running = new Set();
     /** Question forms waiting for an answer, by session. @type {Map<string, Set<string>>} */
     const forms = new Map();
+    /** Permission prompts waiting for an answer, such as Allow shell, by session. @type {Map<string, Set<string>>} */
+    const permissions = new Map();
     /**
      * A background job running now: a shell command, a Code Mode script, an image or video being made, or a subagent.
      * @typedef {object} JobEntry
@@ -709,7 +711,7 @@ function createServer(env, key) {
         closures = {
             key: digest,
             working: withParents(running),
-            asking: withParents(forms.keys()),
+            asking: withParents([...forms.keys(), ...permissions.keys()]),
             background: withParents(Array.from(jobs.values(), (job) => job.sessionID)),
         };
         return closures;
@@ -745,8 +747,10 @@ function createServer(env, key) {
             running.clear();
             ids.forEach((id) => running.add(id));
             statusChanged();
-            // A running session may have asked before this window connected, so the sidebar reads its questions too.
+            // A running session may have asked before this window connected, so the sidebar reads its questions and
+            // permission prompts too.
             for (const id of ids) task.spawn(loadForms, id);
+            for (const id of ids) task.spawn(loadPermissions, id);
             for (const id of ids) if (!byId.has(id)) task.spawn(trace, id);
         } catch (_) {
             // Unreachable; the next connection reads again.
@@ -762,6 +766,22 @@ function createServer(env, key) {
             for (const form of (answer && answer.data) || []) if (QUESTION_KINDS.has(String(form.metadata && form.metadata.kind))) found.add(form.id);
             if (found.size > 0) forms.set(id, found);
             else forms.delete(id);
+            statusChanged();
+        } catch (_) {
+            // The next event says.
+        }
+    }
+
+    /** @param {string} id */
+    async function loadPermissions(id) {
+        try {
+            const answer = await request("GET", `/api/session/${enc(id)}/permission`);
+            const list = answer && answer.data;
+            /** @type {Set<string>} */
+            const found = new Set();
+            for (const asked of Array.isArray(list) ? list : []) if (asked && typeof asked.id === "string") found.add(asked.id);
+            if (found.size > 0) permissions.set(id, found);
+            else permissions.delete(id);
             statusChanged();
         } catch (_) {
             // The next event says.
@@ -882,6 +902,20 @@ function createServer(env, key) {
             if (set.size === 0) forms.delete(id);
             return statusChanged();
         }
+        if (type === "permission.asked") {
+            if (typeof id !== "string" || typeof data.id !== "string") return;
+            const set = permissions.get(id) || new Set();
+            set.add(data.id);
+            permissions.set(id, set);
+            if (!byId.has(id)) task.spawn(trace, id);
+            return statusChanged();
+        }
+        if (type === "permission.replied") {
+            const set = permissions.get(id);
+            if (!set || !set.delete(data.requestID)) return;
+            if (set.size === 0) permissions.delete(id);
+            return statusChanged();
+        }
         if (typeof id !== "string") return;
         const tracked = sessions.wanted;
         switch (type) {
@@ -923,6 +957,7 @@ function createServer(env, key) {
                 if (byId.delete(id)) notify();
                 running.delete(id);
                 forms.delete(id);
+                permissions.delete(id);
                 for (const job of Array.from(jobs.values())) if (job.sessionID === id) jobs.delete(job.id);
                 return forgetSub(id);
             // These add to a session without starting a run.
@@ -944,6 +979,7 @@ function createServer(env, key) {
             case "session.execution.interrupted": {
                 running.delete(id);
                 forms.delete(id);
+                permissions.delete(id);
                 touchSub(id);
                 statusChanged();
                 if (type === "session.execution.interrupted" && data.reason === "shutdown") return;

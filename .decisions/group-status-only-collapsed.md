@@ -28,3 +28,8 @@ session rows under it show their own spinners: a second spinner on the group add
   (`askingMark` in `gui/sidebar.js`), picked from a probe row of four candidates. The app's outline `help` icon was
   light and easy to miss. It's 14 points by a session's title, and 18, the count's height, in a count's place
   (`COUNT_SLOT`), so it doesn't look smaller than the counts beside other groups.
+- **What waits for an answer** (2026-12-30, the user's request): a question form whose kind is in `QUESTION_KINDS`
+  (`gui/server.js`), and a permission prompt, such as "Allow session_groups_move?". Before, a session waiting on a
+  permission prompt showed only its spinner, and the user didn't know it waited. Prompts come from `permission.asked`
+  (its `data.id`) and go with `permission.replied` (its `data.requestID`), and `GET /api/session/<id>/permission` lists
+  the ones a running session already has when the window connects, as `/form` does for questions.
