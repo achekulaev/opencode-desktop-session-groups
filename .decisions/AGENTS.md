@@ -36,6 +36,7 @@ one way and not another. Read this index when a session starts, then only the de
 | [Agent tool settings](agent-tool-settings.md) | Changing Settings › Session groups, its entry in the ⋮ menu, the agent tools, the `options` storage or RPC, or anything that must reach every copy of the server part |
 | [Agent tool permissions](agent-tool-permissions.md) | Changing which permission a tool checks, its resource or prompt, or how to keep tools from agents through config |
 | [The README's screenshot](readme-screenshot.md) | Taking or replacing a screenshot of the section |
+| [Unload a test folder before deleting it](unload-test-folders.md) | Running `opencode run` or a session in a folder of its own, or deleting such a folder |
 
 ## Writing one
 
