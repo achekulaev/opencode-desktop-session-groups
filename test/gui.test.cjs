@@ -2554,9 +2554,12 @@ function withToolOptions(server, options = {}) {
     const { AGENT_TOOLS } = require("../gui/tools.js");
     /** @type {Set<string>} */
     const off = new Set();
+    /** False: agents have none of the tools. */
+    const all = { on: true };
     /** @type {{ method: string, input: any }[]} */
     const calls = [];
-    const answer = () => ok({ output: { tools: AGENT_TOOLS.map((/** @type {any} */ tool) => Object.assign({}, tool, { enabled: !off.has(tool.name) })) } });
+    const answer = () =>
+        ok({ output: { agentTools: all.on, tools: AGENT_TOOLS.map((/** @type {any} */ tool) => Object.assign({}, tool, { enabled: !off.has(tool.name) })) } });
     const rpc = server.services.Server.RpcAsync;
     server.services.Server.RpcAsync = async (/** @type {string} */ id, /** @type {string} */ method, /** @type {any} */ input) => {
         if (method !== "options" && method !== "configure") return rpc(id, method);
@@ -2565,12 +2568,13 @@ function withToolOptions(server, options = {}) {
             return { ok: false, status: 404, json: { _tag: "RpcError", type: "rpc.method_not_found", message: `Unknown RPC method: session-groups.${method}` }, text: "" };
         if (method === "configure") {
             if (options.fail) return { ok: false, status: 500, json: { message: options.fail }, text: options.fail };
-            input.tools.enable.forEach((/** @type {string} */ name) => off.delete(name));
-            input.tools.disable.forEach((/** @type {string} */ name) => off.add(name));
+            if (input.tools) input.tools.enable.forEach((/** @type {string} */ name) => off.delete(name));
+            if (input.tools) input.tools.disable.forEach((/** @type {string} */ name) => off.add(name));
+            if (typeof input.agentTools === "boolean") all.on = input.agentTools;
         }
         return answer();
     };
-    return { off, calls };
+    return { off, all, calls };
 }
 
 test("Settings… at the end of the ⋮ menu opens Settings › Session groups, as the palette's command does", async () => {
@@ -2601,9 +2605,9 @@ test("Settings › Session groups loads the tools once it shows, and a switch tu
     assert.deepEqual(page.lists, ["Agent tools"], "one server: no server name");
     assert.deepEqual(
         page.rows.map((row) => row.props.title),
-        ["List groups", "Find a session's group", "Start sessions", "Move sessions", "Take sessions out of groups", "Archive sessions"],
+        ["All tools", "List groups", "Find a session's group", "Start sessions", "Move sessions", "Take sessions out of groups", "Archive sessions"],
     );
-    assert.equal(page.rows[3].props.description, "Moves a session into a group, creating the group if needed. Agents call it session_groups_move.");
+    assert.equal(page.rows[4].props.description, "Moves a session into a group, creating the group if needed. Agents call it session_groups_move.");
     // The app's own server's rows are the ones settings search reveals.
     assert.deepEqual(host.pages[0].entries.map((/** @type {any} */ entry) => entry.id), page.rows.map((row) => row.props.id));
     assert.equal(page.switchOf("sg-tool-session_groups_move").props.checked, true);
@@ -2627,6 +2631,39 @@ test("Settings › Session groups loads the tools once it shows, and a switch tu
     await flush();
     assert.deepEqual(tools.calls.at(-1), { method: "configure", input: { tools: { enable: ["session_groups_move"], disable: [] } } });
     assert.equal(settingsPage(host).switchOf("sg-tool-session_groups_move").props.checked, true);
+});
+
+test("All tools turns every tool off on the server and back on, and each tool keeps its own switch meanwhile", async () => {
+    const server = liveServer();
+    const tools = withToolOptions(server);
+    tools.off.add("session_groups_archive");
+    const host = load({ services: server.services });
+    settingsPage(host);
+    await flush();
+    let page = settingsPage(host);
+    assert.deepEqual([page.switchOf("sg-tool-all").props.checked, page.switchOf("sg-tool-session_groups_move").props.disabled], [true, false]);
+    assert.match(page.rows[0].props.description, /^Agents can use the tools turned on below\./);
+
+    page.switchOf("sg-tool-all").props.onChange({ checked: false });
+    page = settingsPage(host);
+    assert.equal(page.switchOf("sg-tool-all").props.checked, false, "the switch moves at once");
+    assert.equal(page.switchOf("sg-tool-session_groups_move").props.disabled, true, "the tools' switches can't change while it's off");
+    await flush();
+    assert.deepEqual(tools.calls.at(-1), { method: "configure", input: { agentTools: false } });
+    page = settingsPage(host);
+    assert.equal(page.rows[0].props.description, "Agents have none of the tools below. Each keeps its own switch for when you turn this back on.");
+    assert.deepEqual(
+        ["session_groups_move", "session_groups_archive"].map((name) => page.switchOf(`sg-tool-${name}`).props.checked),
+        [true, false],
+        "each tool keeps its own switch",
+    );
+
+    page.switchOf("sg-tool-all").props.onChange({ checked: true });
+    await flush();
+    assert.deepEqual(tools.calls.at(-1), { method: "configure", input: { agentTools: true } });
+    page = settingsPage(host);
+    assert.deepEqual([page.switchOf("sg-tool-all").props.checked, page.switchOf("sg-tool-session_groups_archive").props.checked], [true, false]);
+    assert.equal(page.switchOf("sg-tool-session_groups_move").props.disabled, false);
 });
 
 test("a switch the server can't flip goes back, and a toast says why", async () => {

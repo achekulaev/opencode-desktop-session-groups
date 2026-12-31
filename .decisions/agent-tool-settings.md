@@ -6,11 +6,11 @@ Settings › Session groups has a switch for each agent tool, for each server (t
 server, one switch per tool). The ⋮ menu's toggles stay where they are for now, as the user asked.
 
 - **Where they're kept:** in the server part's storage, under `options`: `{ disabledTools: ["session_groups_move"] }`,
-  by the names agents call the tools by. Not in the window's prefs: the tools run on the server, which can't read
+  by the names agents call the tools by, and `agentTools: false` while **All tools** is off. Not in the window's prefs: the tools run on the server, which can't read
   those, and a tool that's off must stay off while Desktop is closed. A tool added later starts on. The server part
   sends each tool's title and description with `options`, so an older or newer server lists its own tools.
-- **RPC:** `options` reads them; `configure` takes `{ tools: { enable, disable } }`, saves, reloads its own copy's
-  tools and emits `changed`. A server part from 0.13.0 or earlier answers `rpc.method_not_found`.
+- **RPC:** `options` reads them, with `agentTools`; `configure` takes `{ tools: { enable, disable } }` or
+  `{ agentTools }`, saves, reloads its own copy's tools and emits `changed`. A server part from 0.13.0 or earlier answers `rpc.method_not_found`.
 - **The plugin runs once for each folder:** the server's log shows `loading plugin` for it several times at once, and
   a probe that wrote `ctx.location.directory` showed three copies (home, this plugin's folder, `~/Projects`), each
   with its own memory. The app's RPC calls, which send no folder, reach the home folder's copy only.
@@ -41,5 +41,10 @@ server, one switch per tool). The ⋮ menu's toggles stay where they are for now
 - **Search:** settings search indexes `entries` without drawing the page, so they come from `gui/tools.js`, a copy of
   `TOOLS` in `src/index.ts`, and match the app's own server's row ids. Keep the two lists the same.
 - **A switch** moves at once (`pending` in `gui/server.js`) and goes back with a toast if the server refuses.
+- **All tools** (2026-12-30, for issue #4, the user agreed): a first row in each server's list. Off, agents have none
+  of the tools, whatever their own switches say, and those switches show `disabled` with their own state kept, so
+  turning it back on gives back the same tools. The transform, the `context` hook and `allowed` all read
+  `agentTools`. To keep the tools from agents through config instead, see
+  [Agent tool permissions](agent-tool-permissions.md).
 - **Checked after a switch:** `session_groups_archive` turned off in the app was gone from this session's next
   request: calling it answered "No tool named session_groups_archive is currently available".

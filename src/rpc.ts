@@ -19,7 +19,7 @@ const toolShape = object(
   ["name", "title", "description", "enabled"],
 )
 
-const optionsShape = object({ tools: { type: "array", items: toolShape } }, ["tools"])
+const optionsShape = object({ agentTools: { type: "boolean" }, tools: { type: "array", items: toolShape } }, ["agentTools", "tools"])
 
 /** What the server part keeps about each group, and the methods the sidebar edits it with. */
 export const SessionGroups = Rpc.define({
@@ -65,7 +65,7 @@ export const SessionGroups = Rpc.define({
       output: optionsShape,
     },
     configure: {
-      input: object({ tools: object({ enable: paths, disable: paths }) }),
+      input: object({ tools: object({ enable: paths, disable: paths }), agentTools: { type: "boolean" } }),
       output: optionsShape,
     },
   },
@@ -97,6 +97,8 @@ export interface ToolOption {
 }
 
 export interface Options {
+  /** False: agents have none of the tools, and each keeps its own switch for when they're turned back on. */
+  readonly agentTools: boolean
   readonly tools: readonly ToolOption[]
 }
 

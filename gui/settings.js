@@ -1,5 +1,6 @@
-// Settings › Session groups: a switch for each agent tool, on each server the sidebar lists. Each server's part keeps
-// what's picked there, and its agents don't see a tool that's off. See .decisions/agent-tool-settings.md.
+// Settings › Session groups: a switch for all the agent tools and one for each, on each server the sidebar lists. Each
+// server's part keeps what's picked there, and its agents don't see a tool that's off. See
+// .decisions/agent-tool-settings.md.
 
 const ui = require("@opencode/ui");
 const groups = require("./groups");
@@ -7,6 +8,10 @@ const { AGENT_TOOLS } = require("./tools");
 
 /** The page's id, for `Layout.OpenSettings`. */
 const PAGE_ID = "session-groups";
+
+/** The switch for all the tools, as settings search lists it. */
+/** @type {{ readonly title: string, readonly description: string }} */
+const ALL_TOOLS = Object.freeze({ title: "All tools", description: "Turns all the agent tools on or off at once." });
 
 // As the app's own settings pages draw a note under a card, and a row that only holds words.
 const NOTE = Object.freeze({ size: 12, weight: "regular", lineHeight: 16, color: "text-faint", wrap: true });
@@ -34,6 +39,19 @@ function createSettingsPage(ctx, env) {
             Toast.Show({
                 variant: "error",
                 title: `Could not turn ${name} ${enabled ? "on" : "off"}${world.servers().length > 1 ? ` on ${server.name()}` : ""}`,
+                description: groups.errorMessage(error),
+            });
+        }
+    }
+
+    /** @param {import("./state").ServerData} server @param {boolean} enabled */
+    async function flipAll(server, enabled) {
+        try {
+            await server.tools.setAll(enabled);
+        } catch (error) {
+            Toast.Show({
+                variant: "error",
+                title: `Could not turn the agent tools ${enabled ? "on" : "off"}${world.servers().length > 1 ? ` on ${server.name()}` : ""}`,
                 description: groups.errorMessage(error),
             });
         }
@@ -67,15 +85,35 @@ function createSettingsPage(ctx, env) {
         const list = server.tools.list();
         if (status !== "ready") return [wordsRow(`sg-tools-${key}-loading`, "Loading…")];
         if (list.length === 0) return [wordsRow(`sg-tools-${key}-none`, "This server adds no tools.")];
-        return list.map((tool) =>
-            ui.settingsRow(
-                { id: rowId(server, tool.name), title: tool.title, description: `${tool.description} Agents call it ${tool.name}.` },
-                ui.switch({
-                    key: `${rowId(server, tool.name)}-switch`,
-                    label: tool.title,
-                    checked: tool.enabled,
-                    onChange: (/** @type {UiEvent} */ event) => void flip(server, tool.name, !!(event && event.checked)),
-                }),
+        // Off, it keeps every tool from agents, and each tool's switch keeps its place for when it's back on.
+        const all = server.tools.allOn();
+        const allRow = ui.settingsRow(
+            {
+                id: rowId(server, "all"),
+                title: ALL_TOOLS.title,
+                description: all
+                    ? "Agents can use the tools turned on below. Turn this off to keep all of them from agents."
+                    : "Agents have none of the tools below. Each keeps its own switch for when you turn this back on.",
+            },
+            ui.switch({
+                key: `${rowId(server, "all")}-switch`,
+                label: ALL_TOOLS.title,
+                checked: all,
+                onChange: (/** @type {UiEvent} */ event) => void flipAll(server, !!(event && event.checked)),
+            }),
+        );
+        return [allRow].concat(
+            list.map((tool) =>
+                ui.settingsRow(
+                    { id: rowId(server, tool.name), title: tool.title, description: `${tool.description} Agents call it ${tool.name}.` },
+                    ui.switch({
+                        key: `${rowId(server, tool.name)}-switch`,
+                        label: tool.title,
+                        checked: tool.enabled,
+                        disabled: !all,
+                        onChange: (/** @type {UiEvent} */ event) => void flip(server, tool.name, !!(event && event.checked)),
+                    }),
+                ),
             ),
         );
     }
@@ -101,12 +139,15 @@ function createSettingsPage(ctx, env) {
         title: "Session groups",
         description: "What agents can do with the sidebar’s session groups.",
         icon: "folder",
-        entries: AGENT_TOOLS.map((tool) => ({
-            id: `sg-tool-${tool.name}`,
-            title: tool.title,
-            description: tool.description,
-            keywords: `${tool.name} agent tools session groups`,
-        })),
+        entries: [
+            { id: "sg-tool-all", title: ALL_TOOLS.title, description: ALL_TOOLS.description, keywords: "all agent tools session groups on off" },
+            ...AGENT_TOOLS.map((tool) => ({
+                id: `sg-tool-${tool.name}`,
+                title: tool.title,
+                description: tool.description,
+                keywords: `${tool.name} agent tools session groups`,
+            })),
+        ],
         render: (view) => {
             for (const server of world.servers()) server.tools.ensure();
             return view.Memo("sg-settings", `${changed.Version()}:${view.dark}`, page);

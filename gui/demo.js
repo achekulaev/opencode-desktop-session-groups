@@ -299,17 +299,24 @@ function createDemoServer(spec, key, builtin, scene, count, notify) {
 
     /** The agent tools turned off on the server. @type {Set<string>} */
     const toolsOff = new Set(spec.toolsOff || []);
+    let allOn = spec.agentTools !== false;
     const tools = {
         /** @returns {"idle" | "loading" | "ready" | "old" | "error"} */
         status: () => (spec.toolSettings === false ? "old" : "ready"),
         error: () => /** @type {string | undefined} */ (undefined),
         list: () => AGENT_TOOLS.map((tool) => ({ name: tool.name, title: tool.title, description: tool.description, enabled: !toolsOff.has(tool.name) })),
+        allOn: () => allOn,
         ensure() {},
         refresh() {},
         /** @param {string} name @param {boolean} enabled */
         async set(name, enabled) {
             if (enabled) toolsOff.delete(name);
             else toolsOff.add(name);
+            notify();
+        },
+        /** @param {boolean} enabled */
+        async setAll(enabled) {
+            allOn = enabled;
             notify();
         },
     };

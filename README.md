@@ -289,9 +289,10 @@ The tools read and write the same data as the section, so it updates as soon as 
 subagent's session belongs to its parent session's group.
 
 To keep a tool from agents, turn it off in **Settings › Session groups**, which **Settings…** at the bottom of the
-section's ⋮ menu opens. It lists each server's tools under the server's name, and each server keeps its own. Agents
-stop seeing a tool that's off from their next step on, also in a reply that's under way, in the terminal too. The
-section itself can still do everything the tools do.
+section's ⋮ menu opens. It lists each server's tools under the server's name, and each server keeps its own. **All
+tools**, at the top of each list, turns them all off at once, and each tool keeps its own switch for when you turn it
+back on. Agents stop seeing a tool that's off from their next step on, also in a reply that's under way, in the
+terminal too. The section itself can still do everything the tools do.
 
 ### Permissions
 

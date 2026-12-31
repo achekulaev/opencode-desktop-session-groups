@@ -55,8 +55,11 @@ type Context = Parameters<Parameters<typeof Plugin.define>[0]["setup"]>[0]
 /** Each group the user created or gave settings, by path. Groups that only hold sessions need no entry. */
 type Definitions = Record<string, { directory?: string; context?: string; archived?: number }>
 
-/** What the user set in Settings › Session groups. Tools are kept by the name agents call them by. */
-type StoredOptions = { disabledTools: string[] }
+/**
+ * What the user set in Settings › Session groups. Tools are kept by the name agents call them by. With `agentTools`
+ * false, agents have none of them, and each keeps its own switch for when they're turned back on.
+ */
+type StoredOptions = { disabledTools: string[]; agentTools: boolean }
 
 const sessionID = {
   type: "string",
@@ -173,12 +176,13 @@ export default Plugin.define({
         return optionsOf(optionStore.current())
       },
       configure: async (input) => {
-        const { tools } = input as { tools?: { enable?: string[]; disable?: string[] } }
+        const { tools, agentTools } = input as { tools?: { enable?: string[]; disable?: string[] }; agentTools?: boolean }
         const known = new Set(TOOLS.map((tool) => toolName(tool.name)))
         const enable = new Set((tools?.enable ?? []).filter((name) => known.has(name)))
         const disable = (tools?.disable ?? []).filter((name) => known.has(name) && !enable.has(name))
         await optionStore.update((draft) => {
           draft.disabledTools = Array.from(new Set(draft.disabledTools.filter((name) => !enable.has(name)).concat(disable)))
+          if (typeof agentTools === "boolean") draft.agentTools = agentTools
         })
         await ctx.tool.reload()
         await rpc.events.emit("changed", {})
@@ -189,6 +193,7 @@ export default Plugin.define({
     /** Refuses a call to a tool the user turned off, should an agent still have it from before. */
     const allowed = async (name: ToolName) => {
       if (await optionStore.refresh()) void ctx.tool.reload().catch(() => undefined)
+      if (!optionStore.current().agentTools) throw new Error("The user turned the session group tools off in the app's Settings › Session groups.")
       if (optionStore.current().disabledTools.includes(toolName(name)))
         throw new Error(`The user turned ${toolName(name)} off in the app's Settings › Session groups.`)
     }
@@ -232,7 +237,8 @@ export default Plugin.define({
       // copy may have changed the settings. A tool turned off leaves this request; one turned on joins the next.
       try {
         if (await optionStore.refresh()) void ctx.tool.reload().catch((error: unknown) => console.error("session-groups: could not reload the tools", error))
-        for (const name of optionStore.current().disabledTools) delete request.tools[name]
+        const options = optionStore.current()
+        for (const name of options.agentTools ? options.disabledTools : TOOLS.map((tool) => toolName(tool.name))) delete request.tools[name]
       } catch (error) {
         console.error("session-groups: could not read the settings", error)
       }
@@ -321,7 +327,7 @@ export default Plugin.define({
     await ctx.tool.transform((editor) => {
       // A tool the user turned off isn't added, so agents don't see it. With all of them off, neither is the namespace.
       const off = new Set(optionStore.current().disabledTools)
-      const on = (name: ToolName) => !off.has(toolName(name))
+      const on = (name: ToolName) => optionStore.current().agentTools && !off.has(toolName(name))
       if (!TOOLS.some((tool) => on(tool.name))) return
 
       editor.namespace({
@@ -655,14 +661,20 @@ function describeWork(name: string, work: { agent: boolean; subagents: number; s
  */
 function createOptions(ctx: Context) {
   let queue: Promise<unknown> = Promise.resolve()
-  let current: StoredOptions = { disabledTools: [] }
+  let current: StoredOptions = { disabledTools: [], agentTools: true }
   const load = async (): Promise<StoredOptions> => {
     const value = await ctx.storage.get(OPTIONS_KEY)
-    const disabled = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>).disabledTools : undefined
-    return { disabledTools: Array.isArray(disabled) ? disabled.filter((name): name is string => typeof name === "string") : [] }
+    const stored = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+    const disabled = stored.disabledTools
+    return {
+      disabledTools: Array.isArray(disabled) ? disabled.filter((name): name is string => typeof name === "string") : [],
+      agentTools: stored.agentTools !== false,
+    }
   }
   const same = (a: StoredOptions, b: StoredOptions) =>
-    a.disabledTools.length === b.disabledTools.length && a.disabledTools.every((name) => b.disabledTools.includes(name))
+    a.agentTools === b.agentTools &&
+    a.disabledTools.length === b.disabledTools.length &&
+    a.disabledTools.every((name) => b.disabledTools.includes(name))
   return {
     current: () => current,
     /** Reads them again. True when they changed since they were last read here. */
@@ -686,6 +698,7 @@ function createOptions(ctx: Context) {
 }
 
 const optionsOf = (stored: StoredOptions): Options => ({
+  agentTools: stored.agentTools,
   tools: TOOLS.map((tool) => ({
     name: toolName(tool.name),
     title: tool.title,

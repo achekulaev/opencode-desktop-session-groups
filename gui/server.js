@@ -595,11 +595,16 @@ function createServer(env, key) {
         wanted: false,
         /** Switches flipped here that the server hasn't confirmed yet, by tool name. @type {Map<string, boolean>} */
         pending: new Map(),
+        /** False: agents have none of the tools, whatever their own switches say. */
+        all: true,
+        /** The switch for all of them, flipped here and not confirmed yet. @type {boolean | undefined} */
+        pendingAll: /** @type {boolean | undefined} */ (undefined),
     };
 
     /** @param {any} answer */
     function applyTools(answer) {
         toolOptions.list = Array.isArray(answer && answer.tools) ? answer.tools : [];
+        toolOptions.all = !(answer && answer.agentTools === false);
         toolOptions.status = "ready";
         toolOptions.error = undefined;
     }
@@ -633,6 +638,8 @@ function createServer(env, key) {
                 const pending = toolOptions.pending.get(tool.name);
                 return { name: tool.name, title: tool.title, description: tool.description, enabled: pending === undefined ? tool.enabled !== false : pending };
             }),
+        /** Whether agents get the tools whose own switches are on, as the switch for all of them was last flipped here. */
+        allOn: () => (toolOptions.pendingAll === undefined ? toolOptions.all : toolOptions.pendingAll),
         /** Loads them the first time Settings shows them; events keep them current after that. */
         ensure() {
             if (toolOptions.wanted) return;
@@ -653,6 +660,20 @@ function createServer(env, key) {
                 applyTools(await rpc("configure", { tools: enabled ? { enable: [name], disable: [] } : { enable: [], disable: [name] } }));
             } finally {
                 if (toolOptions.pending.get(name) === enabled) toolOptions.pending.delete(name);
+                notify();
+            }
+        },
+        /**
+         * Gives agents the tools whose own switches are on, or none of them. Throws with the server's reason.
+         * @param {boolean} enabled
+         */
+        async setAll(enabled) {
+            toolOptions.pendingAll = enabled;
+            notify();
+            try {
+                applyTools(await rpc("configure", { agentTools: enabled }));
+            } finally {
+                if (toolOptions.pendingAll === enabled) toolOptions.pendingAll = undefined;
                 notify();
             }
         },

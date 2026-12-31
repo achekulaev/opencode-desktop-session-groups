@@ -73,6 +73,7 @@ const { AGENT_TOOLS } = require("./tools");
  * @property {string[]} [toolsOff] Agent tools Settings › Session groups shows turned off, by the names agents call
  *     them by, such as `session_groups_move`.
  * @property {false} [toolSettings] False: the plugin there is from before Settings could turn its agent tools off.
+ * @property {false} [agentTools] False: Settings › Session groups shows all the agent tools turned off there.
  */
 
 /**
