@@ -253,17 +253,21 @@ export default Plugin.define({
     })
 
     // A message sent in an archived session brings it back from the archive, and its group with it. OpenCode's server
-    // leaves it archived. The prompt doesn't wait for this.
-    const restoreOnPrompt = async (id: string) => {
-      const info = await ctx.session.get({ sessionID: id })
-      if (info.time.archived === undefined) return
-      await ctx.session.update({ sessionID: id, archived: false })
+    // leaves it archived. A session that never ran stays: it was made archived on purpose, as `opencode run
+    // --archived` and OpenCode's memory maintenance do, archiving a new session before its first message. The session
+    // is read before the message starts it running; the prompt doesn't wait for the restore.
+    const restore = async (info: SessionInfo) => {
+      await ctx.session.update({ sessionID: info.id, archived: false })
       await bringBack(readGroup(info.metadata))
     }
-    await ctx.session.hook("prompt", (request) => {
-      void restoreOnPrompt(request.sessionID).catch((error: unknown) =>
-        console.error("session-groups: could not restore the session from the archive", error),
-      )
+    await ctx.session.hook("prompt", async (request) => {
+      try {
+        const info = await ctx.session.get({ sessionID: request.sessionID })
+        if (info.time.archived === undefined || info.time.busy === undefined) return
+        void restore(info).catch((error: unknown) => console.error("session-groups: could not restore the session from the archive", error))
+      } catch (error) {
+        console.error("session-groups: could not read the session a message was sent in", error)
+      }
     })
 
     /**

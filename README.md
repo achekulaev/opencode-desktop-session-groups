@@ -178,7 +178,8 @@ the section still lists that server's sessions in their groups, but it can't cre
   archived sessions and groups in their groups and subgroups, with only the groups that hold something archived, and
   its own collapsed groups. **Back to sessions**, or the archive button again, returns to the active list. An archived
   session's menu also has **Delete…**, which deletes it with its messages and subagent sessions for good, after you
-  confirm. Sending a message in an archived session brings it back from the archive.
+  confirm. Sending a message in an archived session brings it back from the archive. A session archived before it
+  ever ran stays there, such as one `opencode run --archived` starts.
 - **Delete a new session:** a session you haven't sent anything in yet has **Delete** in its `⋯` menu instead of
   **Archive**. It deletes the session right away, with no confirmation, because there's nothing in it to lose. If
   something already runs in it, it says **Delete…** and asks first.

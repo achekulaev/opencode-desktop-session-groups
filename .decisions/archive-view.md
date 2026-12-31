@@ -38,3 +38,8 @@ rather than a flat list:
   from automations. Subagent notices and other synthetic messages don't run it. The hook doesn't wait for the
   restore, so the prompt isn't held up. The section learns of it from `session.unarchived`. If OpenCode starts
   unarchiving on its own, the hook finds the session already restored and does nothing.
+- **A session that never ran stays archived** (2026-12-30): `opencode run --archived` creates the session, archives it
+  6 ms later, then sends its message, and OpenCode's memory maintenance does the same ("Memory maintenance", metadata
+  `homeMemoryMaintenance`, in the server bundle). The hook brought those back into the list, so it now skips a session
+  without `time.busy`. It reads the session before returning, as the message hasn't started it yet; checked with
+  `opencode run --archived` (stayed archived) and a message sent to it afterwards (restored).
